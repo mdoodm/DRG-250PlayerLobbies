@@ -1,0 +1,7 @@
+# never commit game data: paks and unpacked assets are rebuilt from your own install
+*.pak
+staging/
+extract/
+__pycache__/
+*.pyc
+_backup/
