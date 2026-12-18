@@ -18,8 +18,13 @@ Data[min(PlayerCount, 4) - 1], so 5-8 players get the 4-player values.  This mod
 The values are only defined for up to MAX_SCALED_PLAYERS (8) players: the arrays have 9 slots
 and the inserted bytecode indexes them with min(N, 8) - 1.
 
+Values for 5-8 players (extend()): grown from the 3p->4p step (linear) or ratio, times --step-scale,
+then limited to v4 * N / 4 (proportional cap, unless --no-proportional-cap). Enemy damage stays at
+the 4p value unless --scale-damage.
+
 options (see build.py): --mode linear|ratio|flat, --step-scale 1.0,
-                        --arrays count,resist,small,xl,damage, --no-caps
+                        --arrays count,resist,small,xl,damage, --no-caps,
+                        --no-proportional-cap, --scale-damage
 """
 import os, re, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -69,19 +74,24 @@ NATIVE_PROPS = {
 
 
 # --- values -------------------------------------------------------------------------------
-def extend(v, mode, step_scale):
+def extend(v, mode, step_scale, prop_cap=True, flat=False):
+    """[1p..4p] vanilla -> [1p..8p, backup of 4p].  flat: 5-8p = 4p.  prop_cap: no 5-8p value goes
+    above v4 * N / 4 (the value growing in proportion to the player count), unless v4 <= 0."""
     v1, v2, v3, v4 = v
     out = []
     for n in range(5, 9):
         k = n - 4
-        if mode == 'flat':
+        if flat or mode == 'flat':
             x = v4
         elif mode == 'ratio':
             r = max(v4 / v3, 1.0) if v3 > 0 else 1.0
             x = v4 * (r ** (k * step_scale))
         else:
             x = v4 + k * max(v4 - v3, 0.0) * step_scale
-        out.append(round(x, 4))
+        x = round(x, 4)
+        if prop_cap and v4 > 0:
+            x = min(x, v4 * n / 4)
+        out.append(x)
     return [v1, v2, v3, v4] + out + [v4]
 
 
@@ -113,7 +123,7 @@ def float_arrays(pk, ei=0):
 
 
 # --- step 1: difficulty assets -------------------------------------------------------------
-def patch_dfc(name, arrays, mode, step_scale):
+def patch_dfc(name, arrays, mode, step_scale, prop_cap=True, scale_damage=False):
     path = os.path.join(EXTRACT, DFC_DIR + name + '.uasset')
     pk = Package(path)
     have = float_arrays(pk)
@@ -124,7 +134,8 @@ def patch_dfc(name, arrays, mode, step_scale):
     for a in arrays:
         p = have.get(a)
         if p is None or len(p.kids) != 4: continue
-        vals = extend([k.value for k in p.kids], mode, step_scale)
+        vals = extend([k.value for k in p.kids], mode, step_scale, prop_cap=prop_cap,
+                      flat=(a == 'EnemyDamageModifier' and not scale_damage))
         table[a] = vals
         new_val = struct.pack('<i', SLOTS) + struct.pack('<%df' % SLOTS, *vals)
         edits.append((p.tag_off - base, p.off - base, p.size, new_val))
@@ -355,7 +366,7 @@ def parse_arrays(spec):
 
 
 def stage(staging, extract_dir, mode='linear', step_scale=1.0, arrays='count,resist,small,xl,damage',
-          caps_on=True, values_md=os.path.join(MODDIR, 'VALUES.md')):
+          caps_on=True, prop_cap=True, scale_damage=False, values_md=os.path.join(MODDIR, 'VALUES.md')):
     """Extract, patch and verify the enemy-scaling assets into `staging` (which the caller owns and
     cleans). Returns the staged .uasset paths. Also rewrites `values_md`."""
     global EXTRACT, STAGING
@@ -368,7 +379,7 @@ def stage(staging, extract_dir, mode='linear', step_scale=1.0, arrays='count,res
 
     tables, outs = {}, []
     for n in DFC:
-        out, table = patch_dfc(n, arrays, mode, step_scale)
+        out, table = patch_dfc(n, arrays, mode, step_scale, prop_cap, scale_damage)
         if out:
             outs.append(out); tables[n] = table
     gm_out, gm_old, edits, ug, resume, caps = patch_gamemode(arrays, caps_on)
@@ -426,15 +437,18 @@ def stage(staging, extract_dir, mode='linear', step_scale=1.0, arrays='count,res
     print('OnPlayerLeave resume point: ubergraph offset %d' % resume)
     for i, (name, at, m, emap) in sorted(edits.items()):
         print('  edited %-36s insert@%-5s +%d bytes%s' % (name, at, m, '  (entry points remapped)' if emap else ''))
-    write_values(tables, mode, step_scale, arrays, caps, values_md)
+    write_values(tables, mode, step_scale, arrays, caps, prop_cap, scale_damage, values_md)
     return outs
 
 
-def write_values(tables, mode, step_scale, arrays, caps, path):
+def write_values(tables, mode, step_scale, arrays, caps, prop_cap, scale_damage, path):
     lines = ['# MorePlayers8 enemy-scaling values', '',
-             'Build options: mode `%s`, step scale `%g`, arrays `%s`, enemy caps scaled: %s.' %
-             (mode, step_scale, ', '.join(arrays), 'yes' if caps else 'no'), '',
-             'Columns 1-4 are vanilla. Columns 5-8 are what this mod uses for 5-8 players.', '']
+             'Build options: mode `%s`, step scale `%g`, arrays `%s`, enemy caps scaled: %s, '
+             'proportional cap: %s, enemy damage scaled: %s.' %
+             (mode, step_scale, ', '.join(arrays), 'yes' if caps else 'no', 'yes' if prop_cap else 'no',
+              'yes' if scale_damage else 'no (5-8p use the 4p value)'), '',
+             'Columns 1-4 are vanilla. Columns 5-8 are what this mod uses for 5-8 players.' +
+             (' No 5-8 player value is above 4p value x N / 4.' if prop_cap else ''), '']
     short = {'EnemyCountModifier': 'Enemy count', 'EnemyDamageResistance': 'Enemy resistance',
              'SmallEnemyDamageResistance': 'Small-enemy resistance',
              'ExtraLargeEnemyDamageResistance': 'XL resistance', 'ExtraLargeEnemyDamageResistanceB': 'XL resistance B',

@@ -29,13 +29,20 @@ The override can't be set from an ini: its console variable `d.OverrideMaxPlayer
 
 The game's difficulty code reads every per-player value as `Data[min(players, 4) - 1]`. The clamp to 4 is in native code, so on its own a 5–8 player lobby gets the 4-player values. The mod works around the clamp: on the host, it copies the right 5–8 player value into the 4-player slot, which is the slot the native code reads.
 
-For 5–8 players, each value keeps growing by the same step the game uses from 3 to 4 players:
+For 5–8 players, enemy count and toughness keep growing by the same step the game uses from 3 to 4 players, with two limits:
+- **Proportional cap:** no value for N players goes above the 4-player value × N/4. Eight players bring twice the firepower of four, so nothing more than doubles. The cap applies in every mode, after `--step-scale`.
+- **Enemy damage stays at the 4-player value.** More players don't make each hit hurt more. `--scale-damage` extrapolates damage as well, still under the cap.
 
 | Hazard 4 example | 1p | 2p | 3p | 4p | 5p | 6p | 7p | 8p |
 |---|---|---|---|---|---|---|---|---|
 | Enemy count | 0.75 | 0.75 | 1.15 | 1.35 | **1.55** | **1.75** | **1.95** | **2.15** |
 | Enemy toughness (damage resistance) | 1.0 | 1.0 | 1.2 | 1.3 | **1.4** | **1.5** | **1.6** | **1.7** |
-| Enemy damage | 2.0 | 2.15 | 2.3 | 2.5 | **2.7** | **2.9** | **3.1** | **3.3** |
+| Large-enemy toughness (XL resistance C) | 0.6 | 0.7 | 0.9 | 1.6 | **2.0** | **2.4** | **2.8** | **3.2** |
+| Enemy damage | 2.0 | 2.15 | 2.3 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 |
+
+Without the cap, XL resistance C would have kept growing by its 0.7 step from 3 to 4 players, reaching 4.4 at 8 players. The cap limits it to 1.6 × 8/4 = 3.2.
+
+Hazard 5+ mutators that make enemies tougher or more numerous (for example Tough Enemies) multiply on top of these values, the same way they do with 4 players. Because of the cap, the combined result for N players is still at most N/4 times the 4-player result, in line with the extra firepower.
 
 - All per-player arrays in all 10 difficulty assets (Hazard 1–5, Deep Dives, tutorial) are covered. [VALUES.md](VALUES.md) has every table.
 - The concurrent-enemy caps (`MaxActiveEnemies` and `MaxActiveSwarmers`, both 60 in vanilla) are raised in proportion to the enemy count, so the extra enemies aren't cut off by the cap. With 1–4 players the caps are left alone. The one exception: when the count drops from 5+ back to 4 or fewer, they are set back to their base value.
@@ -94,7 +101,7 @@ To uninstall, delete the pak, or its folder.
 
   Test with friends before relying on it.
 - **UI built for 4.** The server browser draws at most 4 player icons. Other HUD and end-of-mission widgets were designed for 4, and players 5–8 may be missing from some of them. This should only be cosmetic, but it is **untested**.
-- **Large hordes:** Hazard 5 with 8 players means about 2.5x the enemies, which may cost performance.
+- **Large hordes:** on Hazard 5 with 8 players the enemy count modifier is 2.5, against 1.5 with 4 players. That may cost performance.
 - Enemy count changes take effect at the next spawn or wave check after someone joins or leaves, not instantly.
 - With 5+ players the concurrent-enemy caps are computed from the vanilla base (60), not from the current value. If something else changed the caps during the mission, that change is replaced while 5+ players are in.
 - Movie mode (a dev feature) caps the lobby at 5 in native code. It doesn't affect normal play.
@@ -112,10 +119,14 @@ py -I build.py 6                      # 6-player lobby (5-16 allowed; above 8 ne
 py -I build.py --no-enemy-scaling     # lobby cap only; BP_GameMode and difficulty stay vanilla
 py -I build.py --arrays count         # scale only enemy numbers, leave toughness/damage vanilla
 py -I build.py --step-scale 0.5       # half the per-player step beyond 4
-py -I build.py --mode ratio           # grow by the 3p->4p ratio instead of the difference
+py -I build.py --mode ratio           # grow by the 3p->4p ratio instead of the difference (still capped)
 py -I build.py --mode flat            # 5-8 players use the 4p values (vanilla behaviour)
 py -I build.py --no-caps              # don't touch the concurrent-enemy caps
+py -I build.py --scale-damage         # extrapolate enemy damage too (default: 4p value for 5-8)
+py -I build.py --no-proportional-cap  # allow values above 4p value x N/4
 ```
+
+`--no-proportional-cap --scale-damage` gives the same difficulty values as the old standalone EnemyScaling8.
 
 `--arrays` takes a comma list of `count`, `resist`, `small`, `xl` and `damage`.
 

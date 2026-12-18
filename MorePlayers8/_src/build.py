@@ -16,6 +16,7 @@ Steps:
 usage: py -I build.py [max_players] [--no-enemy-scaling]
                       [--mode linear|ratio|flat] [--step-scale 1.0]
                       [--arrays count,resist,small,xl,damage] [--no-caps]
+                      [--no-proportional-cap] [--scale-damage]
 """
 import argparse, os, shutil, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -164,9 +165,16 @@ def parse_args(argv):
     ap.add_argument('--no-enemy-scaling', action='store_true',
                     help='lobby cap only; leave BP_GameMode and the difficulty assets vanilla')
     es = ap.add_argument_group('enemy scaling')
-    es.add_argument('--mode', choices=('linear', 'ratio', 'flat'), default='linear')
-    es.add_argument('--step-scale', type=float, default=1.0)
-    es.add_argument('--arrays', default='count,resist,small,xl,damage')
+    es.add_argument('--mode', choices=('linear', 'ratio', 'flat'), default='linear',
+                    help='linear: keep adding the 3p->4p step; ratio: keep multiplying by the 3p->4p ratio '
+                         '(still limited by the proportional cap); flat: 5-8p = 4p')
+    es.add_argument('--step-scale', type=float, default=1.0, help='multiply the per-player step beyond 4')
+    es.add_argument('--arrays', default='count,resist,small,xl,damage',
+                    help='comma list of count, resist, small, xl, damage')
+    es.add_argument('--no-proportional-cap', action='store_true',
+                    help='allow 5-8p values above 4p value x N / 4 (applied after --step-scale, in every mode)')
+    es.add_argument('--scale-damage', action='store_true',
+                    help='extrapolate enemy damage for 5-8p too (default: 5-8p use the 4p value)')
     es.add_argument('--no-caps', action='store_true', help="don't scale MaxActiveEnemies/MaxActiveSwarmers")
     a = ap.parse_args(argv)
     if not MIN_PLAYERS <= a.players <= MAX_SANE_PLAYERS:
@@ -208,7 +216,8 @@ def stage_all(a):
     else:
         import enemyscaling
         es_outs = enemyscaling.stage(STAGING, EXTRACT, mode=a.mode, step_scale=a.step_scale,
-                                     arrays=a.arrays, caps_on=not a.no_caps)
+                                     arrays=a.arrays, caps_on=not a.no_caps,
+                                     prop_cap=not a.no_proportional_cap, scale_damage=a.scale_damage)
         es = {os.path.relpath(p, STAGING).replace(os.sep, '/').lower() for p in es_outs}
         assert not (lobby & es), ('lobby-cap and enemy-scaling assets overlap', lobby & es)
         print('enemy scaling: staged', len(es_outs), 'assets; VALUES.md updated')
