@@ -8,7 +8,8 @@ are 12 bytes (FScriptName: ComparisonIndex, DisplayIndex, Number).
 """
 import os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mp_uasset import Package, Buf
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '_tools'))  # uasset.py
+from uasset import Package, Buf
 
 OPS = {
     0x00: 'LocalVariable', 0x01: 'InstanceVariable', 0x02: 'DefaultVariable', 0x04: 'Return',

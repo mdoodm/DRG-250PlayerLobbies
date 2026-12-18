@@ -1,8 +1,8 @@
 """Find E8/E9 rel32 call/jmp sites in .text that target the given VAs."""
 import re, struct, sys
-sys.path.insert(0, '.')
+import os, sys; _R = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [_R, os.path.dirname(_R), os.path.join(_R, '..', '..', '..', '_tools')]
 from pe import PE
-EXE = r'C:\Program Files (x86)\Steam\steamapps\common\Deep Rock Galactic\FSD\Binaries\Win64\FSD-Win64-Shipping.exe'
+from gamepaths import EXE  # DRG_GAME_DIR overrides the default Steam path
 pe = PE(EXE)
 _, tva, tvsz, traw, trsz = [s for s in pe.secs if s[0] == '.text'][0]
 seg = pe.d[traw:traw + trsz]

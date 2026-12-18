@@ -1,6 +1,6 @@
 """Scan the name map of every .uasset in a pak; print names matching a regex."""
 import re, struct, sys, zlib
-sys.path.insert(0, r'C:\Users\Admin\DRG-Mods\_tools')
+import os, sys; _R = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [_R, os.path.dirname(_R), os.path.join(_R, '..', '..', '..', '_tools')]
 import upak
 
 pak = upak.Pak(sys.argv[1])

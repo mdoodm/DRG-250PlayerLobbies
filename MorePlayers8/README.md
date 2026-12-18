@@ -1,9 +1,13 @@
 # MorePlayers8: 8-player lobbies for Deep Rock Galactic
 
-Raises the lobby cap from 4 to 8 players.
+Raises the lobby cap from 4 to 8 players. It also continues the per-player enemy scaling up to 8 players, so a full lobby doesn't play like a 4-player game.
 Built for DRG 1.40.158958 (UE 4.27, `FSD-WindowsNoEditor.pak` dated 2026-10-29).
 
+**Alpha.** The 8-slot lobby is confirmed in game. Games with 5 or more real players and the enemy scaling for 5–8 players have **not been tested in game yet**. Back up your saves before you try it.
+
 ## What it changes
+
+### Lobby cap
 
 DRG already has a lobby-size override built in. The native `UFSDGameInstance::GetMaxPublicConnections()` returns:
 - `OverrideMaxPlayerCount` when it is above 0;
@@ -16,14 +20,48 @@ These all read `GetMaxPublicConnections()`, so they all follow the override:
 
 The override can't be set from an ini: its console variable `d.OverrideMaxPlayerCount` is flagged as a cheat, and shipping builds ignore cheat variables in ini files. So this mod calls the setter from Blueprint.
 
-The pak contains two edited copies of game assets:
-
 | Asset | Edit |
 |---|---|
 | `FSD/Content/Game/SpaceRig/BP_SpaceRig_GamemOde` | `ReceiveBeginPlay` now begins with `GetFSDGameInstance(self).SetOverrideMaxPlayerCount(8)`, then runs the original BeginPlay, so the space rig creates its session with 8 slots. The value lives on the game instance, so it also applies in missions and Deep Dives. |
 | `FSD/Content/UI/Menu_Tab/HUD_TabPlayerList_InteractableV2` | Re-creating the session from the TAB menu passed a literal `4`. It now passes `8`. |
 
-Nothing else is touched: no enemy, weapon, difficulty or save data.
+### Enemy scaling (on by default)
+
+The game's difficulty code reads every per-player value as `Data[min(players, 4) - 1]`. The clamp to 4 is in native code, so on its own a 5–8 player lobby gets the 4-player values. The mod works around the clamp: on the host, it copies the right 5–8 player value into the 4-player slot, which is the slot the native code reads.
+
+For 5–8 players, each value keeps growing by the same step the game uses from 3 to 4 players:
+
+| Hazard 4 example | 1p | 2p | 3p | 4p | 5p | 6p | 7p | 8p |
+|---|---|---|---|---|---|---|---|---|
+| Enemy count | 0.75 | 0.75 | 1.15 | 1.35 | **1.55** | **1.75** | **1.95** | **2.15** |
+| Enemy toughness (damage resistance) | 1.0 | 1.0 | 1.2 | 1.3 | **1.4** | **1.5** | **1.6** | **1.7** |
+| Enemy damage | 2.0 | 2.15 | 2.3 | 2.5 | **2.7** | **2.9** | **3.1** | **3.3** |
+
+- All per-player arrays in all 10 difficulty assets (Hazard 1–5, Deep Dives, tutorial) are covered. [VALUES.md](VALUES.md) has every table.
+- The concurrent-enemy caps (`MaxActiveEnemies` and `MaxActiveSwarmers`, both 60 in vanilla) are raised in proportion to the enemy count, so the extra enemies aren't cut off by the cap.
+- **With 1–4 players the difficulty values are exactly vanilla.**
+- **Host only:** the mission game mode only runs on the host.
+
+How it works:
+
+1. **Difficulty assets** (`GameElements/Difficulty/DFC_*`): each per-player array goes from 4 to 9 entries:
+   - entries 1–4: vanilla;
+   - entries 5–8: values for 5–8 players;
+   - entry 9: a backup of the vanilla 4-player value.
+2. **Mission game mode** (`Game/BP_GameMode`): whenever the player count can change, it copies the right entry into the 4-player slot:
+   - `slot4 = entry[N]` for 5–8 players;
+   - `slot4 = backup` for 4 or fewer.
+
+   The copy runs:
+   - at mission start;
+   - while the cave generates;
+   - on every player spawn, including late joiners;
+   - after a player leaves.
+
+   At mission end the vanilla values are restored, so nothing carries over into the next mission.
+   If a game update ever replaces a difficulty asset with a 4-entry version, the code checks the length first and does nothing.
+
+The scaling only has values for up to 8 players. The build refuses to combine enemy scaling with a lobby size above 8. Use `--no-enemy-scaling` for bigger lobbies.
 
 ## Install
 
@@ -36,48 +74,67 @@ The mod ships as one file, `MorePlayers8_P.pak`. Use one of these:
 
 To uninstall, delete the pak, or its folder.
 
+**Don't also install the standalone EnemyScaling8 mod.** The scaling it did is now inside this pak. Both paks replace the same files (`BP_GameMode` and the `DFC_*` assets), and the game uses only one copy of each. If both were built from the same game version with the same options, the copies are identical and the second pak just does nothing. If they were built differently, you can't easily tell which values are in effect. Remove `EnemyScaling8_P.pak`.
+
 ## Multiplayer notes
 
-- **Only the host needs it.** The cap belongs to the host: the session size and the join check run on the host. Clients don't run the space-rig game mode, so the mod does nothing on a client.
+- **Only the host needs it.** The cap belongs to the host: the session size and the join check run on the host. Clients don't run the space-rig game mode, so the mod does nothing on a client. The enemy scaling also runs only on the host.
 - When a modded host lists their game, DRG shows it as modded. If the host has mods that DRG requires everyone to have, every player needs the same mods installed (through mod.io).
 - Because the mod changes gameplay, DRG treats it as a **Sandbox** mod, and progression goes to the Sandbox save.
 - The override is set when the host loads into the space rig. If you were already hosting before you installed the mod, return to the space rig once (start a new session).
 
 ## Known limits (read before playing 8-player)
 
-- **Enemy scaling stops at 4 players.** The native difficulty code indexes the per-player-count arrays (`EnemyCountModifier`, the resistance and damage arrays in `DFC_*`) as `[min(PlayerCount, 4) - 1]`. With 5–8 players you get the 4-player values, so games are easier with more players. Extending the arrays in data would do nothing, because the clamp is a literal in native code, so the mod doesn't try.
-- **UI built for 4.** The server browser draws at most 4 player icons. Other HUD and end-of-mission widgets were designed for 4, and players 5–8 may be missing from some of them. This is cosmetic, but **untested**.
-- **Not tested in game yet.** Testing so far was offline only:
-  - every function in both edited Blueprints decodes to exactly its stored sizes;
+- **Not tested with 5+ players.** What has been confirmed in game is the lobby being created with 8 slots. Five or more real players joining and the 5–8 player enemy scaling have not been tested. Offline checks:
+  - every function in every edited Blueprint decodes to exactly its stored sizes;
   - the export table matches the data;
-  - the pak reads back byte-identical and passes the index/hash checks.
+  - every ubergraph entry point, jump target and latent-action resume offset in `BP_GameMode` was relocated consistently;
+  - the extended difficulty arrays read back with the intended values;
+  - the pak reads back byte-identical and passes the index/hash checks (`pakcheck`).
 
   Test with friends before relying on it.
+- **UI built for 4.** The server browser draws at most 4 player icons. Other HUD and end-of-mission widgets were designed for 4, and players 5–8 may be missing from some of them. This should only be cosmetic, but it is **untested**.
+- **Large hordes:** Hazard 5 with 8 players means about 2.5x the enemies, which may cost performance.
+- Enemy count changes take effect at the next spawn or wave check after someone joins or leaves, not instantly.
 - Movie mode (a dev feature) caps the lobby at 5 in native code. It doesn't affect normal play.
-- **Game updates:** if Ghost Ship changes either asset, remove the pak and rebuild it (below). Otherwise you'd load an outdated copy of the space-rig game mode.
-- The mod conflicts with any other mod that also replaces `BP_SpaceRig_GamemOde` or `HUD_TabPlayerList_InteractableV2`.
+- **Game updates:** if Ghost Ship changes any of the edited assets, remove the pak and rebuild it (below). Otherwise you'd load outdated copies of the game modes and difficulty settings. If the build no longer recognises an asset, it stops with a message saying the game has probably been updated.
+- The mod conflicts with any other mod that also replaces `BP_SpaceRig_GamemOde`, `HUD_TabPlayerList_InteractableV2`, `BP_GameMode` or a `DFC_*` difficulty asset. With `--no-enemy-scaling`, only the first two matter.
 
-## Rebuild / change the number
+## Rebuild / change the number / tune the scaling
 
 The pak is built from your own installed game files:
 
 ```
 cd MorePlayers8\_src
-py -I build.py 8        # or 6, 10, ...
+py -I build.py                        # 8 players, enemy scaling with default settings
+py -I build.py 6                      # 6-player lobby (5-16 allowed; above 8 needs --no-enemy-scaling)
+py -I build.py --no-enemy-scaling     # lobby cap only; BP_GameMode and difficulty stay vanilla
+py -I build.py --arrays count         # scale only enemy numbers, leave toughness/damage vanilla
+py -I build.py --step-scale 0.5       # half the per-player step beyond 4
+py -I build.py --mode ratio           # grow by the 3p->4p ratio instead of the difference
+py -I build.py --mode flat            # 5-8 players use the 4p values (vanilla behaviour)
+py -I build.py --no-caps              # don't touch the concurrent-enemy caps
 ```
 
-`build.py` does the following:
-1. extracts the two original assets from `FSD-WindowsNoEditor.pak` into `C:\Users\Admin\drg-extract\mp`;
-2. patches them, writing the results to `_src\staging`;
-3. checks that every export parses and every function's bytecode decodes to its stored sizes;
-4. packs the files into `..\MorePlayers8_P.pak` and reads the pak back to compare.
+`--arrays` takes a comma list of `count`, `resist`, `small`, `xl` and `damage`.
 
-Shared tools: `DRG-Mods\_tools\upak.py` (pak I/O) and `pakcheck.py` (validation).
+`build.py` does the following:
+1. extracts the original assets from `FSD-WindowsNoEditor.pak` into `_src\extract`;
+2. patches the lobby-cap assets, and the enemy-scaling assets (`enemyscaling.py`) unless `--no-enemy-scaling` is given, writing the results to `_src\staging`;
+3. checks that every export parses and every function's bytecode decodes to its stored sizes, and checks the inserted enemy-scaling code;
+4. packs everything into `..\MorePlayers8_P.pak`, reads the pak back to compare, and runs `pakcheck`;
+5. with enemy scaling on, rewrites `..\VALUES.md`.
+
+Shared tools are in the repo's `_tools` folder (`..\..\_tools` from `_src`): `upak.py` (pak I/O), `pakcheck.py` (validation), `uasset.py` (package parser) and `gamepaths.py` (game location; set `DRG_GAME_DIR` to override).
 
 `_src` contents:
-- `mp_uasset.py`: package parser.
+- `build.py`: the build (lobby cap) and the command line.
+- `enemyscaling.py`: the enemy-scaling patch (formerly the EnemyScaling8 mod).
 - `kismet.py`: Blueprint bytecode disassembler.
+- `asm.py`, `scriptpatch.py`: bytecode assembler, and insertion into existing functions with offset relocation.
 - `pkgwriter.py`: header rebuild (adds names and imports, resizes exports, preload dependencies).
-- `pe.py`, `findexec.py`, `hexd.py`, `callfind.py`, `leafind.py`, `exestrings.py`: the exe analysis used to find the cap.
+- `research\`: the exe and asset analysis scripts used to find the lobby cap and the native difficulty fields. They aren't needed for the build.
+
+Rebuild after any game update that changes these assets.
 
 `_src\staging` and the pak contain modified copies of Ghost Ship's cooked assets. Share them only the way DRG mods are normally shared (mod.io), not as loose files.

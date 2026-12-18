@@ -9,27 +9,46 @@ Steps:
       read GetMaxPublicConnections)
   3. HUD_TabPlayerList_InteractableV2: the FSDCreateSession call that re-creates the
      session from the TAB menu passes a literal 4 -> MAX_PLAYERS
-  4. write staging/, pack, verify
+  4. unless --no-enemy-scaling: stage the enemy-scaling assets (enemyscaling.py: BP_GameMode and
+     the DFC_* difficulty assets; formerly the standalone EnemyScaling8 mod)
+  5. write staging/, pack both into one pak, verify
 
-usage: py -I build.py [max_players]
+usage: py -I build.py [max_players] [--no-enemy-scaling]
+                      [--mode linear|ratio|flat] [--step-scale 1.0]
+                      [--arrays count,resist,small,xl,damage] [--no-caps]
 """
-import os, struct, sys
+import argparse, os, shutil, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(1, os.path.join(HERE, '..', '..', '_tools'))
 import upak
 from gamepaths import GAME_PAK
 import kismet
-from mp_uasset import Package
+from uasset import Package
 from pkgwriter import Writer
 
-MAX_PLAYERS = int(sys.argv[1]) if len(sys.argv) > 1 else 8
+MAX_PLAYERS = 8      # set from the command line in main()
 EXTRACT = os.path.join(HERE, 'extract')
 STAGING = os.path.join(HERE, 'staging')
 OUT_PAK = os.path.join(os.path.dirname(HERE), 'MorePlayers8_P.pak')
 
 GAMEMODE = 'FSD/Content/Game/SpaceRig/BP_SpaceRig_GamemOde'
 TABLIST = 'FSD/Content/UI/Menu_Tab/HUD_TabPlayerList_InteractableV2'
+MIN_PLAYERS, MAX_SANE_PLAYERS = 5, 16
+MAX_SCALED_PLAYERS = 8   # enemyscaling.MAX_SCALED_PLAYERS (kept here so --help works without importing it)
+
+GAME_UPDATED = ('The game files no longer look the way this build expects. Deep Rock Galactic has '
+                'probably been updated and changed this asset. Remove MorePlayers8_P.pak from your '
+                'Mods folder until the build is updated for the new game version.')
+
+
+class LayoutChanged(Exception):
+    pass
+
+
+def expect(cond, what):
+    if not cond:
+        raise LayoutChanged(what)
 
 
 def extract(paths):
@@ -44,7 +63,7 @@ def extract(paths):
 def find_export(pk, name, cls):
     for i, e in enumerate(pk.exports):
         if e['name'] == name and pk.exp_class(e) == cls: return i
-    raise KeyError(name)
+    raise LayoutChanged('export %s (%s) not found' % (name, cls))
 
 
 def find_import(pk, name, cls=None, outer_name=None):
@@ -52,7 +71,7 @@ def find_import(pk, name, cls=None, outer_name=None):
         if imp['name'] == name and (cls is None or imp['cls'] == cls) and \
                 (outer_name is None or pk.ref(imp['outer']) == outer_name):
             return -(i + 1)
-    raise KeyError(name)
+    raise LayoutChanged('import %s (%s) not found' % (name, cls))
 
 
 def patch_gamemode():
@@ -65,11 +84,12 @@ def patch_gamemode():
     set_ovr = w.add_import('/Script/CoreUObject', 'Function', gi_cls, 'SetOverrideMaxPlayerCount')
 
     r = kismet.struct_export(pk, ei)
-    assert r['eg_func'] == 0, 'ReceiveBeginPlay uses the event-graph fast call; stub would be skipped'
+    expect(r['eg_func'] == 0, 'ReceiveBeginPlay now uses the event-graph fast call; the inserted call would be skipped')
     start = pk.exports[ei]['off'] - pk.h['total']
     data = w.export_bytes(ei)
     old_script = bytes(data[r['script_off'] - start:r['tail_off'] - start])
-    assert old_script == bytes.fromhex('4601000000' '1d2f0a0000' '16040b53'), old_script.hex()
+    expect(old_script == bytes.fromhex('4601000000' '1d2f0a0000' '16040b53'),
+           'BP_SpaceRig_GamemOde.ReceiveBeginPlay bytecode changed: %s' % old_script.hex())
 
     call = (bytes([0x1C]) + struct.pack('<i', set_ovr)        # EX_FinalFunction SetOverrideMaxPlayerCount
             + bytes([0x1D]) + struct.pack('<i', MAX_PLAYERS)  #   EX_IntConst N
@@ -108,7 +128,8 @@ def patch_tablist():
                     hits.append(pc.args[0][2])
             for k in x.kids: rec(k)
         for st in sc.stmts: rec(st)
-    assert len(hits) == 1, hits
+    expect(len(hits) == 1, 'expected exactly one FSDCreateSession(..., 4, ...) call in %s, found %d'
+           % (TABLIST.rsplit('/', 1)[1], len(hits)))
     struct.pack_into('<i', pk.ue, hits[0], MAX_PLAYERS)
     out = os.path.join(STAGING, TABLIST + '.uasset')
     pk.save(out)
@@ -137,26 +158,83 @@ def verify_asset(path):
     return pk, nf
 
 
-def main():
+def parse_args(argv):
+    ap = argparse.ArgumentParser(description='Build MorePlayers8_P.pak (lobby cap + enemy scaling).')
+    ap.add_argument('players', nargs='?', type=int, default=8, help='lobby size (default 8)')
+    ap.add_argument('--no-enemy-scaling', action='store_true',
+                    help='lobby cap only; leave BP_GameMode and the difficulty assets vanilla')
+    es = ap.add_argument_group('enemy scaling')
+    es.add_argument('--mode', choices=('linear', 'ratio', 'flat'), default='linear')
+    es.add_argument('--step-scale', type=float, default=1.0)
+    es.add_argument('--arrays', default='count,resist,small,xl,damage')
+    es.add_argument('--no-caps', action='store_true', help="don't scale MaxActiveEnemies/MaxActiveSwarmers")
+    a = ap.parse_args(argv)
+    if not MIN_PLAYERS <= a.players <= MAX_SANE_PLAYERS:
+        ap.error('players must be between %d and %d (4 is vanilla), got %d'
+                 % (MIN_PLAYERS, MAX_SANE_PLAYERS, a.players))
+    if not a.no_enemy_scaling and a.players > MAX_SCALED_PLAYERS:
+        # enemyscaling.py defines values for 5-8 players only (9-slot arrays, bytecode index
+        # min(N, 8) - 1). Refuse rather than ship a pak whose scaling silently stops at 8.
+        ap.error('enemy scaling only defines values up to 8 players, but players=%d. '
+                 'Build with --no-enemy-scaling, or use 8 or fewer players.' % a.players)
+    if not a.no_enemy_scaling:
+        import enemyscaling
+        assert enemyscaling.MAX_SCALED_PLAYERS == MAX_SCALED_PLAYERS
+        try:
+            enemyscaling.parse_arrays(a.arrays)
+        except ValueError as e:
+            ap.error(str(e))
+    return a
+
+
+def stage_all(a):
     extract([GAMEMODE, TABLIST])
     if os.path.isdir(STAGING):
-        import shutil; shutil.rmtree(STAGING)
-    a = patch_gamemode()
-    b = patch_tablist()
-    for p in (a, b):
+        shutil.rmtree(STAGING)
+    a_out = patch_gamemode()
+    b_out = patch_tablist()
+    for p in (a_out, b_out):
         pk, nf = verify_asset(p)
         print('verified', os.path.relpath(p, STAGING), 'exports', len(pk.exports), 'functions', nf)
     # show the patched code
-    pk = Package(a)
+    pk = Package(a_out)
     ei = find_export(pk, 'ReceiveBeginPlay', 'Function')
     r, sc = kismet.disasm(pk, ei)
     print('ReceiveBeginPlay mem=%d disk=%d' % (r['bc_size'], r['storage_size'])); sc.dump()
+
+    lobby = {os.path.relpath(p, STAGING).replace(os.sep, '/').lower() for p in (a_out, b_out)}
+    if a.no_enemy_scaling:
+        print('enemy scaling: off (--no-enemy-scaling)')
+    else:
+        import enemyscaling
+        es_outs = enemyscaling.stage(STAGING, EXTRACT, mode=a.mode, step_scale=a.step_scale,
+                                     arrays=a.arrays, caps_on=not a.no_caps)
+        es = {os.path.relpath(p, STAGING).replace(os.sep, '/').lower() for p in es_outs}
+        assert not (lobby & es), ('lobby-cap and enemy-scaling assets overlap', lobby & es)
+        print('enemy scaling: staged', len(es_outs), 'assets; VALUES.md updated')
+
+
+def main(argv=None):
+    global MAX_PLAYERS
+    a = parse_args(sys.argv[1:] if argv is None else argv)
+    MAX_PLAYERS = a.players
+    try:
+        stage_all(a)
+    except (LayoutChanged, AssertionError, KeyError, IndexError) as e:
+        import traceback; traceback.print_exc()
+        sys.exit('\nBUILD FAILED: %s: %s\n%s' % (type(e).__name__, e, GAME_UPDATED))
+
     files = upak.pack(STAGING, OUT_PAK)
-    print('packed', OUT_PAK, files)
+    print('packed', OUT_PAK, len(files), 'files')
+    for f in files:
+        print('  ', f)
     rp = upak.Pak(OUT_PAK)
     for f in files:
         assert rp.read(f) == open(os.path.join(STAGING, f), 'rb').read(), f
     print('pak read-back OK:', len(files), 'files')
+    import pakcheck
+    if not pakcheck.check(OUT_PAK, STAGING):
+        sys.exit('BUILD FAILED: pakcheck found errors in ' + OUT_PAK)
 
 
 if __name__ == '__main__':

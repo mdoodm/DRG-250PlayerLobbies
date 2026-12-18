@@ -1,6 +1,6 @@
 """Rebuild a cooked UE4.27 .uasset/.uexp pair after structural edits.
 
-Supported edits on top of a parsed mp_uasset.Package:
+Supported edits on top of a parsed uasset.Package (_tools/uasset.py):
   - append names to the name map
   - append imports
   - replace the serialized data of exports (size may change)
@@ -9,7 +9,8 @@ Everything else in the header is copied verbatim; offsets are recomputed.
 """
 import os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mp_uasset import Package, Buf
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '_tools'))  # uasset.py
+from uasset import Package, Buf
 
 # standard reflected CRC32 table (FCrc::CRCTablesSB8[0])
 _T = []

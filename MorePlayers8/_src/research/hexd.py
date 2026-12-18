@@ -1,6 +1,6 @@
-import sys; sys.path.insert(0, '.')
+import os, sys; _R = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [_R, os.path.dirname(_R), os.path.join(_R, '..', '..', '..', '_tools')]
 from pe import PE
-EXE = r'C:\Program Files (x86)\Steam\steamapps\common\Deep Rock Galactic\FSD\Binaries\Win64\FSD-Win64-Shipping.exe'
+from gamepaths import EXE  # DRG_GAME_DIR overrides the default Steam path
 pe = PE(EXE)
 for a in sys.argv[1:]:
     off, n = a.split(':') if ':' in a else (a, '0xc0')
