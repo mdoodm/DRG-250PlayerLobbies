@@ -126,4 +126,4 @@ Columns 1-4 are vanilla. Columns 5-8 are what this mod uses for 5-8 players.
 | Small-enemy resistance | 1.2 | 1.2 | 1.2 | 1.2 | 1.2 | 1.2 | 1.2 | 1.2 |
 | Enemy damage | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 |
 
-Enemy caps (BP_GameMode EnemySpawnManager) for N > 4 players: round(base x EnemyCountModifier[N] / EnemyCountModifier[4]), never below base. Bases: MaxActiveEnemies 60, MaxActiveSwarmers 60.
+Enemy caps (BP_GameMode EnemySpawnManager) for N > 4 players: round(base x EnemyCountModifier[N] / EnemyCountModifier[4]), never below base. Bases: MaxActiveEnemies 60, MaxActiveSwarmers 60. With 1-4 players the caps are not touched, except that they are set back to base when the count drops from 5+ to 4 or fewer.

@@ -159,8 +159,9 @@ class GM:
         s.greater = F(kml, 'Greater_IntInt'); s.select = F(kml, 'SelectInt'); s.min = F(kml, 'Min')
         s.sub = F(kml, 'Subtract_IntInt'); s.fmax = F(kml, 'FMax'); s.div = F(kml, 'Divide_FloatFloat')
         s.mul = F(kml, 'Multiply_IntFloat'); s.round = F(kml, 'Round')
+        s.neq = F(kml, 'NotEqual_FloatFloat'); s.bor = F(kml, 'BooleanOR')
         s.deps = [s.get_dm, s.get_cd, s.arr_len, s.greater, s.select, s.min, s.sub, s.fmax, s.div, s.mul,
-                  s.round, s.dman, s.dset, s.fsdgm, s.esm, kal, kml, s.kal_cdo]
+                  s.round, s.neq, s.bor, s.dman, s.dset, s.fsdgm, s.esm, kal, kml, s.kal_cdo]
 
     def P(s, names, owner):
         return propref([s.w.name(n) for n in names], owner)
@@ -183,22 +184,30 @@ class GM:
 
     def block(s, tag, arrays, restore=False, caps=None):
         t = []
-        for i, a in enumerate(arrays):
-            lbl = '%s_%d' % (tag, i)
-            t += JumpIfNot(lbl, CallMath(s.greater, s.LEN(s.A(a)), IntConst(SLOTS - 1)))
-            t += Let(s.P([a, a], s.dset), ArrayGetByRef(s.A(a), IntConst(3)),
-                     ArrayGetByRef(s.A(a), IntConst(SLOTS - 1) if restore else s.IDX()))
-            t += Label(lbl)
         if caps and not restore:
+            # Concurrent-enemy caps. Runs before the array copies below, so EnemyCountModifier[3] still
+            # holds the value from the previous hook. Writes only when N > 4, or when the previous
+            # hook had scaled (slot 4 != vanilla backup) and the caps must go back to base. With 1-4
+            # players and nothing scaled, the caps (and any runtime change to them) are left alone.
+            #   cap = round(base * max(ECM[IDX] / ECM[8], 1))
             lbl = '%s_caps' % tag
             ecm = 'EnemyCountModifier'
             t += JumpIfNot(lbl, CallMath(s.greater, s.LEN(s.A(ecm)), IntConst(SLOTS - 1)))
-            ratio = CallMath(s.fmax, CallMath(s.div, ArrayGetByRef(s.A(ecm), IntConst(3)),
+            t += JumpIfNot(lbl, CallMath(s.bor, CallMath(s.greater, s.N(), IntConst(4)),
+                                         CallMath(s.neq, ArrayGetByRef(s.A(ecm), IntConst(3)),
+                                                  ArrayGetByRef(s.A(ecm), IntConst(SLOTS - 1)))))
+            ratio = CallMath(s.fmax, CallMath(s.div, ArrayGetByRef(s.A(ecm), s.IDX()),
                                               ArrayGetByRef(s.A(ecm), IntConst(SLOTS - 1))), FloatConst(1.0))
             for name, base in caps:
                 var = Context(InstanceVariable(s.P(['EnemySpawnManager'], s.fsdgm)), s.P([name], s.esm),
                               InstanceVariable(s.P([name], s.esm)))
                 t += Let(s.P([name], s.esm), var, CallMath(s.round, CallMath(s.mul, IntConst(base), ratio)))
+            t += Label(lbl)
+        for i, a in enumerate(arrays):
+            lbl = '%s_%d' % (tag, i)
+            t += JumpIfNot(lbl, CallMath(s.greater, s.LEN(s.A(a)), IntConst(SLOTS - 1)))
+            t += Let(s.P([a, a], s.dset), ArrayGetByRef(s.A(a), IntConst(3)),
+                     ArrayGetByRef(s.A(a), IntConst(SLOTS - 1) if restore else s.IDX()))
             t += Label(lbl)
         return t
 
@@ -207,14 +216,16 @@ def leave_resume_point(pk, ug, sc_ug):
     """Ubergraph offset where the OnPlayerLeave handler resumes after its RetriggerableDelay."""
     ei = find_export(pk, 'OnPlayerLeave', 'Function')
     _, sc = kismet.disasm(pk, ei)
+    why = ('BP_GameMode.OnPlayerLeave no longer looks as expected (%s); '
+           'the game probably updated, so the player-leave hook point is unknown')
     entry = [v for o, v in sp.entry_fields(pk, sc, ug)]
-    assert len(entry) == 1
-    st = {s.mem: s for s in sc_ug.stmts}[entry[0]]
-    assert st.op == 'CallMath' and pk.ref(st.args[0][1]) == 'RetriggerableDelay', st.op
+    assert len(entry) == 1, why % ('%d ubergraph entries' % len(entry))
+    st = {s.mem: s for s in sc_ug.stmts}.get(entry[0])
+    assert st is not None and st.op == 'CallMath' and pk.ref(st.args[0][1]) == 'RetriggerableDelay',         why % 'no RetriggerableDelay at its entry'
     lai = [k for k in st.kids if k.op == 'StructConst']
-    assert lai and pk.ref(lai[0].args[0][1]) == 'LatentActionInfo'
+    assert lai and pk.ref(lai[0].args[0][1]) == 'LatentActionInfo', why % 'no LatentActionInfo'
     link = lai[0].kids[0]
-    assert link.op == 'SkipOffsetConst'
+    assert link.op == 'SkipOffsetConst', why % 'no resume offset'
     return link.args[0][1]
 
 
@@ -264,6 +275,10 @@ def patch_gamemode(arrays, caps_on):
         else:
             continue
         w.set_export(i, data)
+    want = set(hooks) | {'GetDefaultPawnClassForController', 'ExecuteUbergraph_BP_GameMode'}
+    done = {name for name, at, m, emap in edits.values() if m}
+    assert done == want, ('BP_GameMode: could not hook %s; the game probably updated and these functions '
+                          'were renamed or removed' % ', '.join(sorted(want - done)))
     for i, (name, at, m, emap) in edits.items():
         if m:
             w.add_deps(i, 1, g.deps)
@@ -395,7 +410,7 @@ def stage(staging, extract_dir, mode='linear', step_scale=1.0, arrays='count,res
         blk = [s for s in sc.stmts if at <= s.mem < at + m]
         ops = [s.op for s in blk]
         restore = name == 'RecieveEndLevel'
-        want = expect + ([] if restore or not caps else ['JumpIfNot'] + ['Let'] * len(caps))
+        want = ([] if restore or not caps else ['JumpIfNot', 'JumpIfNot'] + ['Let'] * len(caps)) + expect
         assert ops == want, (name, ops)
         for s in blk:
             if s.op == 'JumpIfNot':
@@ -404,7 +419,7 @@ def stage(staging, extract_dir, mode='linear', step_scale=1.0, arrays='count,res
     used_props = set(arrays) | {'PlayerControllers'} | ({'EnemySpawnManager'} | {c for c, _ in caps} if caps else set())
     verify_exe(gm_new, used_props, ['GetDifficultyManager', 'GetCurrentDifficulty', 'Array_Length', 'Greater_IntInt',
                                     'SelectInt', 'Min', 'Subtract_IntInt', 'FMax', 'Divide_FloatFloat',
-                                    'Multiply_IntFloat', 'Round'])
+                                    'Multiply_IntFloat', 'Round', 'NotEqual_FloatFloat', 'BooleanOR'])
 
     # report
     print('enemy scaling: mode=%s step-scale=%g arrays=%s caps=%s' % (mode, step_scale, ','.join(arrays), caps))
@@ -435,5 +450,6 @@ def write_values(tables, mode, step_scale, arrays, caps, path):
     if caps:
         lines += ['Enemy caps (BP_GameMode EnemySpawnManager) for N > 4 players: '
                   'round(base x EnemyCountModifier[N] / EnemyCountModifier[4]), never below base. Bases: ' +
-                  ', '.join('%s %d' % c for c in caps) + '.', '']
+                  ', '.join('%s %d' % c for c in caps) + '. With 1-4 players the caps are not touched, '
+                  'except that they are set back to base when the count drops from 5+ to 4 or fewer.', '']
     open(path, 'w', encoding='utf-8').write('\n'.join(lines))

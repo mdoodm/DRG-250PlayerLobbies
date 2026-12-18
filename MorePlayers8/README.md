@@ -38,7 +38,7 @@ For 5–8 players, each value keeps growing by the same step the game uses from 
 | Enemy damage | 2.0 | 2.15 | 2.3 | 2.5 | **2.7** | **2.9** | **3.1** | **3.3** |
 
 - All per-player arrays in all 10 difficulty assets (Hazard 1–5, Deep Dives, tutorial) are covered. [VALUES.md](VALUES.md) has every table.
-- The concurrent-enemy caps (`MaxActiveEnemies` and `MaxActiveSwarmers`, both 60 in vanilla) are raised in proportion to the enemy count, so the extra enemies aren't cut off by the cap.
+- The concurrent-enemy caps (`MaxActiveEnemies` and `MaxActiveSwarmers`, both 60 in vanilla) are raised in proportion to the enemy count, so the extra enemies aren't cut off by the cap. With 1–4 players the caps are left alone. The one exception: when the count drops from 5+ back to 4 or fewer, they are set back to their base value.
 - **With 1–4 players the difficulty values are exactly vanilla.**
 - **Host only:** the mission game mode only runs on the host.
 
@@ -96,6 +96,7 @@ To uninstall, delete the pak, or its folder.
 - **UI built for 4.** The server browser draws at most 4 player icons. Other HUD and end-of-mission widgets were designed for 4, and players 5–8 may be missing from some of them. This should only be cosmetic, but it is **untested**.
 - **Large hordes:** Hazard 5 with 8 players means about 2.5x the enemies, which may cost performance.
 - Enemy count changes take effect at the next spawn or wave check after someone joins or leaves, not instantly.
+- With 5+ players the concurrent-enemy caps are computed from the vanilla base (60), not from the current value. If something else changed the caps during the mission, that change is replaced while 5+ players are in.
 - Movie mode (a dev feature) caps the lobby at 5 in native code. It doesn't affect normal play.
 - **Game updates:** if Ghost Ship changes any of the edited assets, remove the pak and rebuild it (below). Otherwise you'd load outdated copies of the game modes and difficulty settings. If the build no longer recognises an asset, it stops with a message saying the game has probably been updated.
 - The mod conflicts with any other mod that also replaces `BP_SpaceRig_GamemOde`, `HUD_TabPlayerList_InteractableV2`, `BP_GameMode` or a `DFC_*` difficulty asset. With `--no-enemy-scaling`, only the first two matter.
