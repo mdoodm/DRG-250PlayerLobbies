@@ -4,16 +4,19 @@ Steps:
   1. extract the two original assets from FSD-WindowsNoEditor.pak into _src/extract
   2. BP_SpaceRig_Gamemode.ReceiveBeginPlay: prepend
          GetFSDGameInstance(self).SetOverrideMaxPlayerCount(MAX_PLAYERS)
+         KismetSystemLibrary::ExecuteConsoleCommand(self, "net.MaxPlayersOverride MAX_PLAYERS", None)
      (UFSDGameInstance::GetMaxPublicConnections() returns that override instead of 4;
       the session size, the PreLogin "server full" check and the lobby-full flag all
-      read GetMaxPublicConnections)
+      read GetMaxPublicConnections. The engine's AGameSession::AtCapacity, also called from
+      PreLogin, separately rejects at GameSession MaxPlayers (16 from BaseGame.ini) unless
+      the cvar net.MaxPlayersOverride is > 0, in which case the cvar replaces MaxPlayers)
   3. HUD_TabPlayerList_InteractableV2: the FSDCreateSession call that re-creates the
      session from the TAB menu passes a literal 4 -> MAX_PLAYERS
   4. unless --no-enemy-scaling: stage the enemy-scaling assets (enemyscaling.py: BP_GameMode and
      the DFC_* difficulty assets; formerly the standalone EnemyScaling8 mod)
   5. write staging/, pack both into one pak, verify
 
-usage: py -I build.py [max_players] [--no-enemy-scaling]
+usage: py -I build.py [max_players (5-250, default 250)] [--no-enemy-scaling]
                       [--mode linear|ratio|flat] [--step-scale 1.0]
                       [--arrays count,resist,small,xl,damage] [--no-caps]
                       [--no-proportional-cap] [--scale-damage]
@@ -24,18 +27,21 @@ sys.path.insert(0, HERE)
 sys.path.insert(1, os.path.join(HERE, '..', '..', '_tools'))
 import upak
 from gamepaths import GAME_PAK
+import asm
 import kismet
 from uasset import Package
 from pkgwriter import Writer
 
-MAX_PLAYERS = 8      # set from the command line in main()
+MAX_PLAYERS = 250    # set from the command line in main()
 EXTRACT = os.path.join(HERE, 'extract')
 STAGING = os.path.join(HERE, 'staging')
 OUT_PAK = os.path.join(os.path.dirname(HERE), 'MorePlayers8_P.pak')
 
 GAMEMODE = 'FSD/Content/Game/SpaceRig/BP_SpaceRig_GamemOde'
 TABLIST = 'FSD/Content/UI/Menu_Tab/HUD_TabPlayerList_InteractableV2'
-MIN_PLAYERS, MAX_SANE_PLAYERS = 5, 16
+# 250 is the Steam lobby member limit (k_cMaxLobbyMembers). Above 16 the engine's GameSession
+# cap is lifted with net.MaxPlayersOverride (see patch_gamemode).
+MIN_PLAYERS, MAX_SANE_PLAYERS, DEFAULT_PLAYERS = 5, 250, 250
 MAX_SCALED_PLAYERS = 8   # enemyscaling.MAX_SCALED_PLAYERS (kept here so --help works without importing it)
 
 GAME_UPDATED = ('The game files no longer look the way this build expects. Deep Rock Galactic has '
@@ -83,6 +89,8 @@ def patch_gamemode():
     gfl = find_import(pk, 'GameFunctionLibrary', 'Class')
     gi_cls = find_import(pk, 'FSDGameInstance', 'Class')
     set_ovr = w.add_import('/Script/CoreUObject', 'Function', gi_cls, 'SetOverrideMaxPlayerCount')
+    ksl = find_import(pk, 'KismetSystemLibrary', 'Class')
+    exec_cmd = w.add_import('/Script/CoreUObject', 'Function', ksl, 'ExecuteConsoleCommand')
 
     r = kismet.struct_export(pk, ei)
     expect(r['eg_func'] == 0, 'ReceiveBeginPlay now uses the event-graph fast call; the inserted call would be skipped')
@@ -92,17 +100,16 @@ def patch_gamemode():
     expect(old_script == bytes.fromhex('4601000000' '1d2f0a0000' '16040b53'),
            'BP_SpaceRig_GamemOde.ReceiveBeginPlay bytecode changed: %s' % old_script.hex())
 
-    call = (bytes([0x1C]) + struct.pack('<i', set_ovr)        # EX_FinalFunction SetOverrideMaxPlayerCount
-            + bytes([0x1D]) + struct.pack('<i', MAX_PLAYERS)  #   EX_IntConst N
-            + bytes([0x16]))                                   #   EX_EndFunctionParms
-    call_mem = 1 + 8 + 1 + 4 + 1
-    ins = (bytes([0x19])                                       # EX_Context
-           + bytes([0x68]) + struct.pack('<i', get_gi)         #   EX_CallMath GetFSDGameInstance
-           + bytes([0x17, 0x16])                               #     EX_Self, EX_EndFunctionParms
-           + struct.pack('<I', call_mem)                       #   skip size if the context is None
-           + struct.pack('<ii', 0, 0)                          #   r-value property: none
-           + call)
-    ins_mem = 1 + (1 + 8 + 1 + 1) + 4 + 8 + call_mem
+    # GetFSDGameInstance(self).SetOverrideMaxPlayerCount(N)
+    set_cap = asm.Context(asm.CallMath(get_gi, asm.Self()), asm.NULL_PROP,
+                          asm.FinalFunction(set_ovr, asm.IntConst(MAX_PLAYERS)))
+    # KismetSystemLibrary::ExecuteConsoleCommand(self, "net.MaxPlayersOverride N", None), encoded the
+    # way the cooker emits it in the game's own Blueprints (e.g. BP_DropPod_Landing "Slomo 1"):
+    # EX_CallMath, EX_Self, EX_StringConst (ANSI, NUL-terminated, same size in memory), EX_NoObject.
+    # AGameSession::AtCapacity (PreLogin) uses this cvar instead of GameSession MaxPlayers (16) when > 0.
+    cmd = ('net.MaxPlayersOverride %d' % MAX_PLAYERS).encode('ascii') + b'\0'
+    set_cvar = asm.CallMath(exec_cmd, asm.Self(), asm.op(0x1F) + asm.raw(cmd), asm.op(0x2A))
+    ins, ins_mem, _ = asm.assemble(set_cap + set_cvar, 0)
 
     rel = r['script_off'] - start
     new = data[:rel] + ins + data[rel:]
@@ -110,7 +117,7 @@ def patch_gamemode():
     struct.pack_into('<ii', new, bo, r['bc_size'] + ins_mem, r['storage_size'] + len(ins))
     w.set_export(ei, new)
     # mirror what the cooker records for function imports used by bytecode
-    w.add_deps(ei, 1, [set_ovr, get_gi, gfl, gi_cls])
+    w.add_deps(ei, 1, [set_ovr, get_gi, gfl, gi_cls, exec_cmd, ksl])
     out = os.path.join(STAGING, GAMEMODE + '.uasset')
     w.save(out)
     return out
@@ -161,7 +168,9 @@ def verify_asset(path):
 
 def parse_args(argv):
     ap = argparse.ArgumentParser(description='Build MorePlayers8_P.pak (lobby cap + enemy scaling).')
-    ap.add_argument('players', nargs='?', type=int, default=8, help='lobby size (default 8)')
+    ap.add_argument('players', nargs='?', type=int, default=DEFAULT_PLAYERS,
+                    help='lobby size, %d-%d (default %d; 250 is the Steam lobby limit)'
+                         % (MIN_PLAYERS, MAX_SANE_PLAYERS, DEFAULT_PLAYERS))
     ap.add_argument('--no-enemy-scaling', action='store_true',
                     help='lobby cap only; leave BP_GameMode and the difficulty assets vanilla')
     es = ap.add_argument_group('enemy scaling')
@@ -227,6 +236,7 @@ def main(argv=None):
     global MAX_PLAYERS
     a = parse_args(sys.argv[1:] if argv is None else argv)
     MAX_PLAYERS = a.players
+    print('lobby size: %d players (output file name stays %s)' % (MAX_PLAYERS, os.path.basename(OUT_PAK)))
     try:
         stage_all(a)
     except (LayoutChanged, AssertionError, KeyError, IndexError) as e:
