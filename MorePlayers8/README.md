@@ -70,6 +70,21 @@ How it works:
 
 The scaling only has values for up to 8 players. The build refuses to combine enemy scaling with a lobby size above 8. Use `--no-enemy-scaling` for bigger lobbies.
 
+### UI and event fixes (on by default)
+
+`fixes4.py` patches four Blueprints that assume at most 4 players. Each edit is an exact-match bytecode patch; if the code no longer looks as expected, the build stops. `--no-ui-fixes` leaves all four vanilla.
+
+- **Space rig HUD (`UI_TeamDisplay`):** "Invite friends" was hidden once 4 players were in. It now stays until the lobby is full.
+- **Mission complete screen (`SCREEN_MissionComplete_Regular`):** the character boxes stopped at 4. Now up to 8 are listed. With more than 4 the row is centred and drawn smaller (scale 3.8 / count, so 8 boxes are about half size), because the 400 px boxes would otherwise run off a 1920 px screen. Players beyond 8 aren't listed. 1–4 players look exactly as before.
+- **End screen dwarves (`CharacterSelectionSwitcher.FindEndscreenActorPos`):** with 5+ players, dwarf 5 and above read past the 4 stand positions. They ended up at the map origin and the log filled with "Accessed None" errors. They now reuse the stands in turn (index modulo the number of stands), so they stand on top of dwarves 1–4.
+- **Gravity salvage (`BP_GravitySalvage.SpawnTerminals`):** the terminal-count odds are interpolated between the solo and 4-player values with nothing to stop them going past the 4-player end (alpha = (n - 1) / 3). The player count is now clamped to 1–4, so 5+ players get the 4-player odds.
+
+Still built for 4 and **not** fixed (cosmetic, no out-of-bounds reads found):
+- the Deep Dive summary screen;
+- the salvage/defend objective HUD (per-player rows);
+- the server browser and top-bar player icons (`ITM_ServerList_Entry_PlayerIcons` has 4 icon widgets; the space rig top bar calls `SetNumPlayers(3, ...)`, and its loops are bounded by those 4 icons);
+- the team icons on the space rig HUD (`UI_TeamDisplay` has 3 teammate slots).
+
 ## Install
 
 The mod ships as one file, `MorePlayers8_P.pak`. Use one of these:
@@ -100,13 +115,13 @@ To uninstall, delete the pak, or its folder.
   - the pak reads back byte-identical and passes the index/hash checks (`pakcheck`).
 
   Test with friends before relying on it.
-- **UI built for 4.** The server browser draws at most 4 player icons. Other HUD and end-of-mission widgets were designed for 4, and players 5–8 may be missing from some of them. This should only be cosmetic, but it is **untested**.
+- **UI built for 4.** Some widgets still have 4 slots; see "UI and event fixes" above for what is and isn't fixed. The fixes are checked offline only and are **untested in game**.
 - **Large hordes:** on Hazard 5 with 8 players the enemy count modifier is 2.5, against 1.5 with 4 players. That may cost performance.
 - Enemy count changes take effect at the next spawn or wave check after someone joins or leaves, not instantly.
 - With 5+ players the concurrent-enemy caps are computed from the vanilla base (60), not from the current value. If something else changed the caps during the mission, that change is replaced while 5+ players are in.
 - Movie mode (a dev feature) caps the lobby at 5 in native code. It doesn't affect normal play.
 - **Game updates:** if Ghost Ship changes any of the edited assets, remove the pak and rebuild it (below). Otherwise you'd load outdated copies of the game modes and difficulty settings. If the build no longer recognises an asset, it stops with a message saying the game has probably been updated.
-- The mod conflicts with any other mod that also replaces `BP_SpaceRig_GamemOde`, `HUD_TabPlayerList_InteractableV2`, `BP_GameMode` or a `DFC_*` difficulty asset. With `--no-enemy-scaling`, only the first two matter.
+- The mod conflicts with any other mod that also replaces `BP_SpaceRig_GamemOde`, `HUD_TabPlayerList_InteractableV2`, `BP_GameMode` or a `DFC_*` difficulty asset. With `--no-enemy-scaling`, only the first two matter. The UI fixes also replace `UI_TeamDisplay`, `SCREEN_MissionComplete_Regular`, `CharacterSelectionSwitcher` and `BP_GravitySalvage` (unless `--no-ui-fixes`).
 
 ## Rebuild / change the number / tune the scaling
 
@@ -117,6 +132,7 @@ cd MorePlayers8\_src
 py -I build.py                        # 8 players, enemy scaling with default settings
 py -I build.py 6                      # 6-player lobby (5-16 allowed; above 8 needs --no-enemy-scaling)
 py -I build.py --no-enemy-scaling     # lobby cap only; BP_GameMode and difficulty stay vanilla
+py -I build.py --no-ui-fixes          # leave the 4-player UI/event assets vanilla (fixes4.py)
 py -I build.py --arrays count         # scale only enemy numbers, leave toughness/damage vanilla
 py -I build.py --step-scale 0.5       # half the per-player step beyond 4
 py -I build.py --mode ratio           # grow by the 3p->4p ratio instead of the difference (still capped)
@@ -132,7 +148,7 @@ py -I build.py --no-proportional-cap  # allow values above 4p value x N/4
 
 `build.py` does the following:
 1. extracts the original assets from `FSD-WindowsNoEditor.pak` into `_src\extract`;
-2. patches the lobby-cap assets, and the enemy-scaling assets (`enemyscaling.py`) unless `--no-enemy-scaling` is given, writing the results to `_src\staging`;
+2. patches the lobby-cap assets, the enemy-scaling assets (`enemyscaling.py`) unless `--no-enemy-scaling` is given, and the UI/event fixes (`fixes4.py`) unless `--no-ui-fixes` is given, writing the results to `_src\staging`;
 3. checks that every export parses and every function's bytecode decodes to its stored sizes, and checks the inserted enemy-scaling code;
 4. packs everything into `..\MorePlayers8_P.pak`, reads the pak back to compare, and runs `pakcheck`;
 5. with enemy scaling on, rewrites `..\VALUES.md`.
