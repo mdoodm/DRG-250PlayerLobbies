@@ -16,9 +16,11 @@ Steps:
      the DFC_* difficulty assets; formerly the standalone EnemyScaling8 mod)
 5. unless --no-ui-fixes: UI/event fixes for 5+ players (fixes4.py)
 6. unless --no-spawn-fixes: spawnfix.py (escape-pod boxes grow above 12 players; nothing at <= 12)
-7. write staging/, pack everything into one pak, verify
+7. unless --no-reward-fixes: rewardfix.py (extra machine-event reward dispensers for players 5+)
+8. write staging/, pack everything into one pak, verify
 
 usage: py -I build.py [max_players (5-250, default 250)] [--no-enemy-scaling] [--no-ui-fixes] [--no-spawn-fixes]
+                      [--no-reward-fixes]
                       [--mode linear|ratio|flat] [--step-scale 1.0]
                       [--arrays count,resist,small,xl,damage] [--no-caps]
                       [--no-proportional-cap] [--scale-damage]
@@ -181,6 +183,9 @@ def parse_args(argv):
     ap.add_argument('--no-spawn-fixes', action='store_true',
                     help='leave the drop pod assets vanilla (spawnfix.py widens the escape-pod '
                          'boxes above 12 players)')
+    ap.add_argument('--no-reward-fixes', action='store_true',
+                    help='leave the event reward machine vanilla (rewardfix.py adds a dispenser per player '
+                         'above 4, up to 32)')
     es = ap.add_argument_group('enemy scaling')
     es.add_argument('--mode', choices=('linear', 'ratio', 'flat'), default='linear',
                     help='linear: keep adding the 3p->4p step; ratio: keep multiplying by the 3p->4p ratio '
@@ -281,6 +286,19 @@ def stage_all(a):
                 print('verified', os.path.relpath(p, STAGING), 'exports', len(pk.exports), 'functions', nf)
         sf = {os.path.relpath(p, STAGING).replace(os.sep, '/').lower() for p in sf_outs}
         assert not (lobby & sf), ('spawn-fix assets overlap other staged assets', lobby & sf)
+        lobby |= sf
+
+    if a.no_reward_fixes:
+        print('event reward fixes: off (--no-reward-fixes)')
+    else:
+        import rewardfix
+        rf_outs = rewardfix.stage(STAGING, EXTRACT, MAX_PLAYERS)
+        for p in rf_outs:
+            pk, nf = verify_asset(p)
+            print('verified', os.path.relpath(p, STAGING), 'exports', len(pk.exports), 'functions', nf)
+        rf = {os.path.relpath(p, STAGING).replace(os.sep, '/').lower() for p in rf_outs}
+        assert not (lobby & rf), ('event-reward assets overlap other staged assets', lobby & rf)
+        print('event reward fixes: staged', len(rf_outs), 'assets')
 
 
 def main(argv=None):
