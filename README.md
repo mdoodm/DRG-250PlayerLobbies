@@ -15,7 +15,7 @@ It needs Python 3 only, with no extra packages.
 ```
 cd MorePlayers8/_src
 py -I build.py 8                     # 8 players + enemy scaling
-py -I build.py 250 --no-enemy-scaling  # 250 players (the default size), lobby cap only
+py -I build.py                       # 250 players (the default) + enemy scaling
 ```
 
 The output is one file, `MorePlayers8/MorePlayers8_P.pak`. If the game isn't in the default Steam library, set `DRG_GAME_DIR` to the game folder.

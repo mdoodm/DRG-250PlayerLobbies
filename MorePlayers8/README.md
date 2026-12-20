@@ -31,11 +31,11 @@ N is the lobby size chosen at build time: 5 to 250, default 250. 250 is the most
 
 ### Enemy scaling (on by default)
 
-The game's difficulty code reads every per-player value as `Data[min(players, 4) - 1]`. The clamp to 4 is in native code, so on its own a 5–8 player lobby gets the 4-player values. The mod works around the clamp: on the host, it copies the right 5–8 player value into the 4-player slot, which is the slot the native code reads.
+The game's difficulty code reads every per-player value as `Data[min(players, 4) - 1]`. The clamp to 4 is in native code, so on its own a lobby of 5 or more gets the 4-player values. The mod works around the clamp: on the host, it copies the right value for the current player count into the 4-player slot, which is the slot the native code reads.
 
-For 5–8 players, enemy count and toughness keep growing by the same step the game uses from 3 to 4 players, with two limits:
+**5 to 8 players:** enemy count and toughness keep growing by the same step the game uses from 3 to 4 players, with two limits:
 - **Proportional cap:** no value for N players goes above the 4-player value × N/4. Eight players bring twice the firepower of four, so nothing more than doubles. The cap applies in every mode, after `--step-scale`.
-- **Enemy damage stays at the 4-player value.** More players don't make each hit hurt more. `--scale-damage` extrapolates damage as well, still under the cap.
+- **Enemy damage stays at the 4-player value.** More players don't make each hit hurt more. `--scale-damage` scales damage as well, under the same limits as toughness.
 
 | Hazard 4 example | 1p | 2p | 3p | 4p | 5p | 6p | 7p | 8p |
 |---|---|---|---|---|---|---|---|---|
@@ -44,23 +44,40 @@ For 5–8 players, enemy count and toughness keep growing by the same step the g
 | Large-enemy toughness (XL resistance C) | 0.6 | 0.7 | 0.9 | 1.6 | **2.0** | **2.4** | **2.8** | **3.2** |
 | Enemy damage | 2.0 | 2.15 | 2.3 | 2.5 | 2.5 | 2.5 | 2.5 | 2.5 |
 
-Without the cap, XL resistance C would have kept growing by its 0.7 step from 3 to 4 players, reaching 4.4 at 8 players. The cap limits it to 1.6 × 8/4 = 3.2.
+Without the cap, XL resistance C would have kept growing by its 0.7 step from 3 to 4 players, reaching 4.4 at 8 players. The cap limits it to 1.6 × 8/4 = 3.2. These 5–8 player values are exactly the ones the 8-player build used, whatever the lobby size.
 
-Hazard 5+ mutators that make enemies tougher or more numerous (for example Tough Enemies) multiply on top of these values, the same way they do with 4 players. Because of the cap, the combined result for N players is still at most N/4 times the 4-player result, in line with the extra firepower.
+**More than 8 players:** growing in step with the player count would make big lobbies unplayable (and the game would spend its time spawning enemies), so beyond 8 players the values follow a gentler curve:
+- by default the 8-player value × √(N/8): four times the players gives twice the 8-player value;
+- then the proportional cap (4-player value × N/4) as above;
+- then a hard ceiling: enemy count at most **4×** the 4-player value, toughness at most **2.5×** (`--count-max-mult`, `--resist-max-mult`);
+- a value never drops below the 4-player value, and never drops when a player joins. Values that don't grow up to 8 players (small-enemy toughness, and enemy damage unless `--scale-damage`) stay flat.
 
-- All per-player arrays in all 10 difficulty assets (Hazard 1–5, Deep Dives, tutorial) are covered. [VALUES.md](VALUES.md) has every table.
-- The concurrent-enemy caps (`MaxActiveEnemies` and `MaxActiveSwarmers`, both 60 in vanilla) are raised in proportion to the enemy count, so the extra enemies aren't cut off by the cap. With 1–4 players the caps are left alone. The one exception: when the count drops from 5+ back to 4 or fewer, they are set back to their base value.
+`--count-curve log` grows more slowly than the square root; `--count-curve linear` keeps the 5–8 player step going (it still hits the ceilings). `--knee` moves the hand-over point from 8.
+
+| Hazard 5 | 4p | 8p | 16p | 32p | 64p | 128p | 250p |
+|---|---|---|---|---|---|---|---|
+| Enemy count | 1.5 | 2.5 | 3.54 | 5.0 | 6.0 | 6.0 | 6.0 |
+| Enemy toughness (damage resistance) | 1.5 | 1.9 | 2.69 | 3.75 | 3.75 | 3.75 | 3.75 |
+| Large-enemy toughness (XL resistance) | 1.7 | 3.4 | 4.25 | 4.25 | 4.25 | 4.25 | 4.25 |
+| Concurrent-enemy caps (`MaxActiveEnemies` / `MaxActiveSwarmers`) | 60 | 100 | 141 | 180 | 180 | 180 | 180 |
+
+Hazard 5+ mutators that make enemies tougher or more numerous (for example Tough Enemies) multiply on top of these values, the same way they do with 4 players. Because of the proportional cap, the combined result for N players is still at most N/4 times the 4-player result.
+
+- All per-player arrays in all 10 difficulty assets (Hazard 1–5, Deep Dives, tutorial) are covered. [VALUES.md](VALUES.md) has every table, for 1–8 players and a selection of larger lobbies.
+- The concurrent-enemy caps (`MaxActiveEnemies` and `MaxActiveSwarmers`, both 60 in vanilla) are raised in proportion to the enemy count, so the extra enemies aren't cut off by the cap, up to a ceiling of **180** (`--max-active-cap 180`, or `--max-active-cap E,S` for separate ceilings). With 1–4 players the caps are left alone. The one exception: when the count drops from 5+ back to 4 or fewer, they are set back to their base value.
 - **With 1–4 players the difficulty values are exactly vanilla.**
 - **Host only:** the mission game mode only runs on the host.
 
-How it works:
+How it works (P = the lobby size the pak was built for):
 
-1. **Difficulty assets** (`GameElements/Difficulty/DFC_*`): each per-player array goes from 4 to 9 entries:
+1. **Difficulty assets** (`GameElements/Difficulty/DFC_*`): each per-player array goes from 4 to P + 1 entries:
    - entries 1–4: vanilla;
-   - entries 5–8: values for 5–8 players;
-   - entry 9: a backup of the vanilla 4-player value.
+   - entries 5 to P: values for 5 to P players;
+   - entry P + 1: a backup of the vanilla 4-player value.
+
+   The native code only reads the first four entries, so the longer arrays are otherwise harmless.
 2. **Mission game mode** (`Game/BP_GameMode`): whenever the player count can change, it copies the right entry into the 4-player slot:
-   - `slot4 = entry[N]` for 5–8 players;
+   - `slot4 = entry[min(N, P)]` for 5 or more players;
    - `slot4 = backup` for 4 or fewer.
 
    The copy runs:
@@ -70,9 +87,7 @@ How it works:
    - after a player leaves.
 
    At mission end the vanilla values are restored, so nothing carries over into the next mission.
-   If a game update ever replaces a difficulty asset with a 4-entry version, the code checks the length first and does nothing.
-
-The scaling only has values for up to 8 players. The build refuses to combine enemy scaling with a lobby size above 8. Use `--no-enemy-scaling` for bigger lobbies.
+   If a game update ever replaces a difficulty asset with a shorter version, the code checks the length first and does nothing.
 
 ## Install
 
@@ -105,7 +120,7 @@ To uninstall, delete the pak, or its folder.
 
   Test with friends before relying on it.
 - **UI built for 4.** The server browser draws at most 4 player icons. Other HUD and end-of-mission widgets were designed for 4, and players 5–8 may be missing from some of them. This should only be cosmetic, but it is **untested**.
-- **Large hordes:** on Hazard 5 with 8 players the enemy count modifier is 2.5, against 1.5 with 4 players. That may cost performance.
+- **Large hordes:** on Hazard 5 the enemy count modifier is 1.5 with 4 players, 2.5 with 8 and 5.0 with 32; from about 47 players it stays at the ceiling of 6.0. Up to 180 enemies (and 180 swarmers) can be active at once, three times vanilla. That may cost performance; lower `--count-max-mult` or `--max-active-cap` if it does.
 - Enemy count changes take effect at the next spawn or wave check after someone joins or leaves, not instantly.
 - With 5+ players the concurrent-enemy caps are computed from the vanilla base (60), not from the current value. If something else changed the caps during the mission, that change is replaced while 5+ players are in.
 - **Big lobbies are untested and alpha.** Nothing above 8 slots has been tried in game, not even creating the lobby. The Steam lobby limit is 250 members. Expect UI, performance and network problems well before that.
@@ -122,8 +137,8 @@ The pak is built from your own installed game files:
 ```
 cd MorePlayers8\_src
 py -I build.py 8                      # 8 players, enemy scaling with default settings
-py -I build.py 6                      # 6-player lobby (5-250 allowed; above 8 needs --no-enemy-scaling)
-py -I build.py 250 --no-enemy-scaling # 250-player lobby (the default size), lobby cap only
+py -I build.py 16                     # 16-player lobby (5-250 allowed)
+py -I build.py                        # 250-player lobby (the default) + enemy scaling
 py -I build.py --no-enemy-scaling     # lobby cap only; BP_GameMode and difficulty stay vanilla
 py -I build.py --arrays count         # scale only enemy numbers, leave toughness/damage vanilla
 py -I build.py --step-scale 0.5       # half the per-player step beyond 4
@@ -132,9 +147,12 @@ py -I build.py --mode flat            # 5-8 players use the 4p values (vanilla b
 py -I build.py --no-caps              # don't touch the concurrent-enemy caps
 py -I build.py --scale-damage         # extrapolate enemy damage too (default: 4p value for 5-8)
 py -I build.py --no-proportional-cap  # allow values above 4p value x N/4
+py -I build.py --count-curve log      # gentler growth beyond 8 players (default sqrt)
+py -I build.py --count-max-mult 3 --resist-max-mult 2  # lower ceilings for big lobbies (default 4 and 2.5)
+py -I build.py --max-active-cap 120,180  # ceilings for MaxActiveEnemies,MaxActiveSwarmers (default 180)
 ```
 
-`--no-proportional-cap --scale-damage` gives the same difficulty values as the old standalone EnemyScaling8.
+`--no-proportional-cap --scale-damage` gives the same difficulty values for 5–8 players as the old standalone EnemyScaling8.
 
 `--arrays` takes a comma list of `count`, `resist`, `small`, `xl` and `damage`.
 
