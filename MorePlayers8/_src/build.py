@@ -17,6 +17,8 @@ usage: py -I build.py [max_players] [--no-enemy-scaling]
                       [--mode linear|ratio|flat] [--step-scale 1.0]
                       [--arrays count,resist,small,xl,damage] [--no-caps]
                       [--no-proportional-cap] [--scale-damage]
+                      [--count-curve sqrt|log|linear] [--knee 8]
+                      [--count-max-mult 4.0] [--resist-max-mult 2.5] [--max-active-cap 180[,SWARMERS]]
 """
 import argparse, os, shutil, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -36,7 +38,6 @@ OUT_PAK = os.path.join(os.path.dirname(HERE), 'MorePlayers8_P.pak')
 GAMEMODE = 'FSD/Content/Game/SpaceRig/BP_SpaceRig_GamemOde'
 TABLIST = 'FSD/Content/UI/Menu_Tab/HUD_TabPlayerList_InteractableV2'
 MIN_PLAYERS, MAX_SANE_PLAYERS = 5, 16
-MAX_SCALED_PLAYERS = 8   # enemyscaling.MAX_SCALED_PLAYERS (kept here so --help works without importing it)
 
 GAME_UPDATED = ('The game files no longer look the way this build expects. Deep Rock Galactic has '
                 'probably been updated and changed this asset. Remove MorePlayers8_P.pak from your '
@@ -167,31 +168,46 @@ def parse_args(argv):
     es = ap.add_argument_group('enemy scaling')
     es.add_argument('--mode', choices=('linear', 'ratio', 'flat'), default='linear',
                     help='linear: keep adding the 3p->4p step; ratio: keep multiplying by the 3p->4p ratio '
-                         '(still limited by the proportional cap); flat: 5-8p = 4p')
+                         '(still limited by the proportional cap); flat: 5+ players = 4p')
     es.add_argument('--step-scale', type=float, default=1.0, help='multiply the per-player step beyond 4')
     es.add_argument('--arrays', default='count,resist,small,xl,damage',
                     help='comma list of count, resist, small, xl, damage')
     es.add_argument('--no-proportional-cap', action='store_true',
-                    help='allow 5-8p values above 4p value x N / 4 (applied after --step-scale, in every mode)')
+                    help='allow 5+ player values above 4p value x N / 4 (applied after --step-scale, in every mode)')
     es.add_argument('--scale-damage', action='store_true',
-                    help='extrapolate enemy damage for 5-8p too (default: 5-8p use the 4p value)')
+                    help='scale enemy damage for 5+ players too, limited like the resistances '
+                         '(default: 5+ players use the 4p value)')
     es.add_argument('--no-caps', action='store_true', help="don't scale MaxActiveEnemies/MaxActiveSwarmers")
+    es.add_argument('--count-curve', choices=('sqrt', 'log', 'linear'), default='sqrt',
+                    help='growth beyond the knee: sqrt (value at knee x sqrt(N/knee), default), log (gentler: '
+                         'x (1 + ln(N/knee)/2)), linear (the 5-8p formula continued); always limited by the caps')
+    es.add_argument('--knee', type=int, default=8,
+                    help='player count where the 5-8p formula hands over to --count-curve (default 8)')
+    es.add_argument('--count-max-mult', type=float, default=4.0,
+                    help='beyond the knee, enemy count is at most 4p value x this (default 4.0)')
+    es.add_argument('--resist-max-mult', type=float, default=2.5,
+                    help='beyond the knee, resistances (and damage with --scale-damage) are at most '
+                         '4p value x this (default 2.5)')
+    es.add_argument('--max-active-cap', default='180', metavar='N[,SWARMERS]',
+                    help='ceiling for the scaled MaxActiveEnemies (and MaxActiveSwarmers, or give both as '
+                         'E,S); default 180')
     a = ap.parse_args(argv)
     if not MIN_PLAYERS <= a.players <= MAX_SANE_PLAYERS:
         ap.error('players must be between %d and %d (4 is vanilla), got %d'
                  % (MIN_PLAYERS, MAX_SANE_PLAYERS, a.players))
-    if not a.no_enemy_scaling and a.players > MAX_SCALED_PLAYERS:
-        # enemyscaling.py defines values for 5-8 players only (9-slot arrays, bytecode index
-        # min(N, 8) - 1). Refuse rather than ship a pak whose scaling silently stops at 8.
-        ap.error('enemy scaling only defines values up to 8 players, but players=%d. '
-                 'Build with --no-enemy-scaling, or use 8 or fewer players.' % a.players)
     if not a.no_enemy_scaling:
         import enemyscaling
-        assert enemyscaling.MAX_SCALED_PLAYERS == MAX_SCALED_PLAYERS
         try:
             enemyscaling.parse_arrays(a.arrays)
+            a.max_active_cap = enemyscaling.parse_active_cap(a.max_active_cap)
         except ValueError as e:
             ap.error(str(e))
+        if a.knee < 4:
+            ap.error('--knee must be 4 or more, got %d' % a.knee)
+        if min(a.max_active_cap) < 60:
+            ap.error('--max-active-cap must be at least 60 (the vanilla MaxActiveEnemies/MaxActiveSwarmers)')
+        if a.count_max_mult < 1 or a.resist_max_mult < 1:
+            ap.error('--count-max-mult and --resist-max-mult must be at least 1')
     return a
 
 
@@ -217,7 +233,10 @@ def stage_all(a):
         import enemyscaling
         es_outs = enemyscaling.stage(STAGING, EXTRACT, mode=a.mode, step_scale=a.step_scale,
                                      arrays=a.arrays, caps_on=not a.no_caps,
-                                     prop_cap=not a.no_proportional_cap, scale_damage=a.scale_damage)
+                                     prop_cap=not a.no_proportional_cap, scale_damage=a.scale_damage,
+                                     players=a.players, curve=a.count_curve, knee=a.knee,
+                                     count_max_mult=a.count_max_mult, resist_max_mult=a.resist_max_mult,
+                                     max_active_cap=a.max_active_cap)
         es = {os.path.relpath(p, STAGING).replace(os.sep, '/').lower() for p in es_outs}
         assert not (lobby & es), ('lobby-cap and enemy-scaling assets overlap', lobby & es)
         print('enemy scaling: staged', len(es_outs), 'assets; VALUES.md updated')
