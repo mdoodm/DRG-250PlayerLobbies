@@ -19,8 +19,11 @@ def objref(idx): return raw(struct.pack('<i', idx), 8)
 
 
 def propref(path, owner):
-    """path: FName indices innermost first (like FFieldPath::Path); owner: FPackageIndex."""
-    b = struct.pack('<i', len(path)) + b''.join(struct.pack('<ii', n, 0) for n in path) + struct.pack('<i', owner)
+    """path: FNames innermost first (like FFieldPath::Path), each a name index or an (index, number)
+    pair; owner: FPackageIndex of the struct that owns the first property (ResolvedOwner).
+    A function local is ([local], function export index); see ustruct.add_local / LocalRef."""
+    fn = lambda n: struct.pack('<ii', *n) if isinstance(n, tuple) else struct.pack('<ii', n, 0)
+    b = struct.pack('<i', len(path)) + b''.join(fn(n) for n in path) + struct.pack('<i', owner)
     return raw(b, 8)
 
 
@@ -44,6 +47,8 @@ def IntConst(v): return op(0x1D) + i32(v)
 def FloatConst(v): return op(0x1E) + f32(v)
 def ObjectConst(idx): return op(0x20) + objref(idx)
 def InstanceVariable(prop): return op(0x01) + prop
+def LocalVariable(prop): return op(0x00) + prop
+def LocalOutVariable(prop): return op(0x48) + prop
 def FinalFunction(func, *params): return op(0x1C) + objref(func) + cat(*params) + End()
 def CallMath(func, *params): return op(0x68) + objref(func) + cat(*params) + End()
 
