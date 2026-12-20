@@ -11,9 +11,10 @@ Steps:
      session from the TAB menu passes a literal 4 -> MAX_PLAYERS
   4. unless --no-enemy-scaling: stage the enemy-scaling assets (enemyscaling.py: BP_GameMode and
      the DFC_* difficulty assets; formerly the standalone EnemyScaling8 mod)
-  5. write staging/, pack both into one pak, verify
+  5. unless --no-spawn-fixes: spawnfix.py (escape-pod boxes grow above 12 players; nothing at <= 12)
+  6. write staging/, pack everything into one pak, verify
 
-usage: py -I build.py [max_players] [--no-enemy-scaling]
+usage: py -I build.py [max_players] [--no-enemy-scaling] [--no-spawn-fixes]
                       [--mode linear|ratio|flat] [--step-scale 1.0]
                       [--arrays count,resist,small,xl,damage] [--no-caps]
                       [--no-proportional-cap] [--scale-damage]
@@ -164,6 +165,9 @@ def parse_args(argv):
     ap.add_argument('players', nargs='?', type=int, default=8, help='lobby size (default 8)')
     ap.add_argument('--no-enemy-scaling', action='store_true',
                     help='lobby cap only; leave BP_GameMode and the difficulty assets vanilla')
+    ap.add_argument('--no-spawn-fixes', action='store_true',
+                    help='leave the drop pod assets vanilla (spawnfix.py widens the escape-pod '
+                         'boxes above 12 players)')
     es = ap.add_argument_group('enemy scaling')
     es.add_argument('--mode', choices=('linear', 'ratio', 'flat'), default='linear',
                     help='linear: keep adding the 3p->4p step; ratio: keep multiplying by the 3p->4p ratio '
@@ -221,6 +225,15 @@ def stage_all(a):
         es = {os.path.relpath(p, STAGING).replace(os.sep, '/').lower() for p in es_outs}
         assert not (lobby & es), ('lobby-cap and enemy-scaling assets overlap', lobby & es)
         print('enemy scaling: staged', len(es_outs), 'assets; VALUES.md updated')
+        lobby |= es
+
+    if a.no_spawn_fixes:
+        print('spawn fixes: off (--no-spawn-fixes)')
+    else:
+        import spawnfix
+        sf = {os.path.relpath(p, STAGING).replace(os.sep, '/').lower()
+              for p in spawnfix.stage(STAGING, EXTRACT, MAX_PLAYERS)}
+        assert not (lobby & sf), ('spawn-fix assets overlap other staged assets', lobby & sf)
 
 
 def main(argv=None):
