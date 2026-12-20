@@ -106,11 +106,15 @@ Still built for 4 and **not** fixed (cosmetic, no out-of-bounds reads found):
 
 ### Spawning, extraction and event rewards
 
-From reading the game's native code (untested in game):
+From reading the game's native code and Blueprints (untested in game):
 
 - **Spawning works at any size.** When every player start is taken, the game picks a random occupied one and still spawns the dwarf. The drop pod has 4 starts and the space rig 8, so extra players arrive stacked and spread out once they can move. In the landing pod, players 5+ ride down on the same spot as player 1.
 - **Escape pod: only dwarves inside the pod's box escape.** The pod still leaves on its timer, so nothing softlocks, but anyone outside the box is left behind. The vanilla box holds roughly 12–20 dwarves. Above 12 players, `spawnfix.py` widens the escape pod's boxes in proportion to the square root of the lobby size (about 24 × 14 m at 250). With 12 or fewer, nothing changes. This should be fine up to about 32 players; beyond that it's untested guesswork. `--no-spawn-fixes` leaves the pods vanilla.
-- **Event rewards (Core Infuser and other machine events) reach only 4 players.** The reward machine has 4 dispensers, and each one goes to the first player who uses it. A fifth player gets nothing; there's no crash. This needs a bigger change and isn't fixed.
+- **Event rewards (Core Infuser and other machine events).** In vanilla the reward machine has 4 dispensers, and each one goes to the first player who uses it, so a fifth player gets nothing (no crash). `rewardfix.py` makes the host spawn one extra dispenser per player above 4 when the event starts, up to 28 extras (32 dispensers). They stand in two rings around the machine and face outward like the original 4: 8 slots about 2 m from the centre, between the originals, then 20 slots about 4.5 m out. When the event succeeds, the game activates the 4 originals first and an extra only when there are more players. Each client registers an activated extra with the machine itself, because the game's use check needs that. `--no-reward-fixes` leaves the machine vanilla. Limits:
+  - The count is the number of players when the event starts. Anyone who joins later still competes for the dispensers that exist. With more than 32 players, the rest get nothing, as before.
+  - The extras are spawned with "always spawn", so on uneven ground or near walls they can sit partly in rock or float a little.
+  - Cosmetic: the machine's attention light and its "all finished" lights on clients only follow the original 4.
+  - Clients need the same pak (DRG makes everyone install the host's required mods), because the client half of the fix runs on each player's machine.
 
 ## Install
 
@@ -127,7 +131,7 @@ To uninstall, delete the pak, or its folder.
 
 ## Multiplayer notes
 
-- **Only the host needs it.** The cap belongs to the host: the session size and the join check run on the host. Clients don't run the space-rig game mode, so the mod does nothing on a client. The enemy scaling also runs only on the host.
+- **The host needs it for the cap and scaling.** The cap belongs to the host: the session size and the join check run on the host. Clients don't run the space-rig game mode, and the enemy scaling also runs only on the host. The event-reward fix also has a client half (see above), which works only if each player has the same pak.
 - When a modded host lists their game, DRG shows it as modded. If the host has mods that DRG requires everyone to have, every player needs the same mods installed (through mod.io).
 - Because the mod changes gameplay, DRG treats it as a **Sandbox** mod, and progression goes to the Sandbox save.
 - The override is set when the host loads into the space rig. If you were already hosting before you installed the mod, return to the space rig once (start a new session).
@@ -151,7 +155,7 @@ To uninstall, delete the pak, or its folder.
 - **The engine's 16-player cap** is lifted through `net.MaxPlayersOverride` (see Lobby cap). Another mod, or someone typing in the console, that sets that variable to a lower value brings the cap back down.
 - Movie mode (a dev feature) caps the lobby at 5 in native code. It doesn't affect normal play.
 - **Game updates:** if Ghost Ship changes any of the edited assets, remove the pak and rebuild it (below). Otherwise you'd load outdated copies of the game modes and difficulty settings. If the build no longer recognises an asset, it stops with a message saying the game has probably been updated.
-- The mod conflicts with any other mod that also replaces `BP_SpaceRig_GamemOde`, `HUD_TabPlayerList_InteractableV2`, `BP_GameMode` or a `DFC_*` difficulty asset. With `--no-enemy-scaling`, only the first two matter. The UI fixes also replace `UI_TeamDisplay`, `SCREEN_MissionComplete_Regular`, `CharacterSelectionSwitcher` and `BP_GravitySalvage` (unless `--no-ui-fixes`), and above 12 players `BP_DropPod_Escape_Base` (unless `--no-spawn-fixes`).
+- The mod conflicts with any other mod that also replaces `BP_SpaceRig_GamemOde`, `HUD_TabPlayerList_InteractableV2`, `BP_GameMode` or a `DFC_*` difficulty asset. With `--no-enemy-scaling`, only the first two matter. The UI fixes also replace `UI_TeamDisplay`, `SCREEN_MissionComplete_Regular`, `CharacterSelectionSwitcher` and `BP_GravitySalvage` (unless `--no-ui-fixes`), above 12 players `BP_DropPod_Escape_Base` (unless `--no-spawn-fixes`), and `BP_RewardFrame` and `BP_RewardDispenser` (unless `--no-reward-fixes`).
 
 ## Rebuild / change the number / tune the scaling
 
