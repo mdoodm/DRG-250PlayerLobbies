@@ -104,6 +104,14 @@ Still built for 4 and **not** fixed (cosmetic, no out-of-bounds reads found):
 - the server browser and top-bar player icons (`ITM_ServerList_Entry_PlayerIcons` has 4 icon widgets; the space rig top bar calls `SetNumPlayers(3, ...)`, and its loops are bounded by those 4 icons);
 - the team icons on the space rig HUD (`UI_TeamDisplay` has 3 teammate slots).
 
+### Spawning, extraction and event rewards
+
+From reading the game's native code (untested in game):
+
+- **Spawning works at any size.** When every player start is taken, the game picks a random occupied one and still spawns the dwarf. The drop pod has 4 starts and the space rig 8, so extra players arrive stacked and spread out once they can move. In the landing pod, players 5+ ride down on the same spot as player 1.
+- **Escape pod: only dwarves inside the pod's box escape.** The pod still leaves on its timer, so nothing softlocks, but anyone outside the box is left behind. The vanilla box holds roughly 12–20 dwarves. Above 12 players, `spawnfix.py` widens the escape pod's boxes in proportion to the square root of the lobby size (about 24 × 14 m at 250). With 12 or fewer, nothing changes. This should be fine up to about 32 players; beyond that it's untested guesswork. `--no-spawn-fixes` leaves the pods vanilla.
+- **Event rewards (Core Infuser and other machine events) reach only 4 players.** The reward machine has 4 dispensers, and each one goes to the first player who uses it. A fifth player gets nothing; there's no crash. This needs a bigger change and isn't fixed.
+
 ## Install
 
 The mod ships as one file, `MorePlayers8_P.pak`. Use one of these:
@@ -143,7 +151,7 @@ To uninstall, delete the pak, or its folder.
 - **The engine's 16-player cap** is lifted through `net.MaxPlayersOverride` (see Lobby cap). Another mod, or someone typing in the console, that sets that variable to a lower value brings the cap back down.
 - Movie mode (a dev feature) caps the lobby at 5 in native code. It doesn't affect normal play.
 - **Game updates:** if Ghost Ship changes any of the edited assets, remove the pak and rebuild it (below). Otherwise you'd load outdated copies of the game modes and difficulty settings. If the build no longer recognises an asset, it stops with a message saying the game has probably been updated.
-- The mod conflicts with any other mod that also replaces `BP_SpaceRig_GamemOde`, `HUD_TabPlayerList_InteractableV2`, `BP_GameMode` or a `DFC_*` difficulty asset. With `--no-enemy-scaling`, only the first two matter. The UI fixes also replace `UI_TeamDisplay`, `SCREEN_MissionComplete_Regular`, `CharacterSelectionSwitcher` and `BP_GravitySalvage` (unless `--no-ui-fixes`).
+- The mod conflicts with any other mod that also replaces `BP_SpaceRig_GamemOde`, `HUD_TabPlayerList_InteractableV2`, `BP_GameMode` or a `DFC_*` difficulty asset. With `--no-enemy-scaling`, only the first two matter. The UI fixes also replace `UI_TeamDisplay`, `SCREEN_MissionComplete_Regular`, `CharacterSelectionSwitcher` and `BP_GravitySalvage` (unless `--no-ui-fixes`), and above 12 players `BP_DropPod_Escape_Base` (unless `--no-spawn-fixes`).
 
 ## Rebuild / change the number / tune the scaling
 
