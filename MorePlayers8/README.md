@@ -1,9 +1,9 @@
-# MorePlayers8: 8-player lobbies for Deep Rock Galactic
+# MorePlayers8: bigger lobbies for Deep Rock Galactic
 
-Raises the lobby cap from 4 to 8 players. It also continues the per-player enemy scaling up to 8 players, so a full lobby doesn't play like a 4-player game.
+Raises the lobby cap from 4 to up to 250 players (250 by default; the name dates from the 8-player version). It also continues the per-player enemy scaling up to 8 players, so a full lobby doesn't play like a 4-player game.
 Built for DRG 1.40.158958 (UE 4.27, `FSD-WindowsNoEditor.pak` dated 2026-10-29).
 
-**Alpha.** The 8-slot lobby is confirmed in game. Games with 5 or more real players and the enemy scaling for 5–8 players have **not been tested in game yet**. Back up your saves before you try it.
+**Alpha.** The 8-slot lobby is confirmed in game. Nothing above 8 slots has been tried in game. Games with 5 or more real players and the enemy scaling for 5–8 players have **not been tested in game yet**. Back up your saves before you try it.
 
 ## What it changes
 
@@ -20,10 +20,14 @@ These all read `GetMaxPublicConnections()`, so they all follow the override:
 
 The override can't be set from an ini: its console variable `d.OverrideMaxPlayerCount` is flagged as a cheat, and shipping builds ignore cheat variables in ini files. So this mod calls the setter from Blueprint.
 
+**The engine's second cap, 16 players.** The host's PreLogin also asks the engine's `AGameSession::AtCapacity`, which answers "Server full." once the player count reaches `GameSession.MaxPlayers`. That is 16, from the engine's `BaseGame.ini`, and Blueprints can't change it. `AtCapacity` reads the console variable `net.MaxPlayersOverride` on every call, and when it is above 0 it replaces `MaxPlayers`. That variable is not a cheat variable and not read-only, so the mod sets it with an ordinary console command (`ExecuteConsoleCommand`, which works in the shipping game). Console variables belong to the whole process, so the value survives travel between the space rig and missions. The mod sets it for every lobby size, so with fewer than 16 players this check matches the lobby size too.
+
 | Asset | Edit |
 |---|---|
-| `FSD/Content/Game/SpaceRig/BP_SpaceRig_GamemOde` | `ReceiveBeginPlay` now begins with `GetFSDGameInstance(self).SetOverrideMaxPlayerCount(8)`, then runs the original BeginPlay, so the space rig creates its session with 8 slots. The value lives on the game instance, so it also applies in missions and Deep Dives. |
-| `FSD/Content/UI/Menu_Tab/HUD_TabPlayerList_InteractableV2` | Re-creating the session from the TAB menu passed a literal `4`. It now passes `8`. |
+| `FSD/Content/Game/SpaceRig/BP_SpaceRig_GamemOde` | `ReceiveBeginPlay` now begins with `GetFSDGameInstance(self).SetOverrideMaxPlayerCount(N)` and `ExecuteConsoleCommand("net.MaxPlayersOverride N")`, then runs the original BeginPlay, so the space rig creates its session with N slots. Both values outlive the space rig (the first lives on the game instance, the second is a console variable), so they also apply in missions and Deep Dives. |
+| `FSD/Content/UI/Menu_Tab/HUD_TabPlayerList_InteractableV2` | Re-creating the session from the TAB menu passed a literal `4`. It now passes N. |
+
+N is the lobby size chosen at build time: 5 to 250, default 250. 250 is the most members a Steam lobby can hold. The file is still called `MorePlayers8_P.pak` whatever N is; the build prints the size it used.
 
 ### Enemy scaling (on by default)
 
@@ -90,7 +94,7 @@ To uninstall, delete the pak, or its folder.
 - Because the mod changes gameplay, DRG treats it as a **Sandbox** mod, and progression goes to the Sandbox save.
 - The override is set when the host loads into the space rig. If you were already hosting before you installed the mod, return to the space rig once (start a new session).
 
-## Known limits (read before playing 8-player)
+## Known limits (read before playing with more than 4)
 
 - **Not tested with 5+ players.** What has been confirmed in game is the lobby being created with 8 slots. Five or more real players joining and the 5–8 player enemy scaling have not been tested. Offline checks:
   - every function in every edited Blueprint decodes to exactly its stored sizes;
@@ -104,6 +108,9 @@ To uninstall, delete the pak, or its folder.
 - **Large hordes:** on Hazard 5 with 8 players the enemy count modifier is 2.5, against 1.5 with 4 players. That may cost performance.
 - Enemy count changes take effect at the next spawn or wave check after someone joins or leaves, not instantly.
 - With 5+ players the concurrent-enemy caps are computed from the vanilla base (60), not from the current value. If something else changed the caps during the mission, that change is replaced while 5+ players are in.
+- **Big lobbies are untested and alpha.** Nothing above 8 slots has been tried in game, not even creating the lobby. The Steam lobby limit is 250 members. Expect UI, performance and network problems well before that.
+- **Host upload bandwidth.** Each client costs the host about 25 KB/s of upload, so 250 players need roughly 6 MB/s, about 50 Mbit/s, of upload on the host. 32 players need about 6.4 Mbit/s. A home connection will usually run out long before 250.
+- **The engine's 16-player cap** is lifted through `net.MaxPlayersOverride` (see Lobby cap). Another mod, or someone typing in the console, that sets that variable to a lower value brings the cap back down.
 - Movie mode (a dev feature) caps the lobby at 5 in native code. It doesn't affect normal play.
 - **Game updates:** if Ghost Ship changes any of the edited assets, remove the pak and rebuild it (below). Otherwise you'd load outdated copies of the game modes and difficulty settings. If the build no longer recognises an asset, it stops with a message saying the game has probably been updated.
 - The mod conflicts with any other mod that also replaces `BP_SpaceRig_GamemOde`, `HUD_TabPlayerList_InteractableV2`, `BP_GameMode` or a `DFC_*` difficulty asset. With `--no-enemy-scaling`, only the first two matter.
@@ -114,8 +121,9 @@ The pak is built from your own installed game files:
 
 ```
 cd MorePlayers8\_src
-py -I build.py                        # 8 players, enemy scaling with default settings
-py -I build.py 6                      # 6-player lobby (5-16 allowed; above 8 needs --no-enemy-scaling)
+py -I build.py 8                      # 8 players, enemy scaling with default settings
+py -I build.py 6                      # 6-player lobby (5-250 allowed; above 8 needs --no-enemy-scaling)
+py -I build.py 250 --no-enemy-scaling # 250-player lobby (the default size), lobby cap only
 py -I build.py --no-enemy-scaling     # lobby cap only; BP_GameMode and difficulty stay vanilla
 py -I build.py --arrays count         # scale only enemy numbers, leave toughness/damage vanilla
 py -I build.py --step-scale 0.5       # half the per-player step beyond 4
