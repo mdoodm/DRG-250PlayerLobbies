@@ -1,4 +1,4 @@
-# MorePlayers8 enemy-scaling values
+# 250PlayerLobbies enemy-scaling values
 
 Build options: 250 players, mode `linear`, step scale `1`, curve `sqrt`, knee 8, count ceiling 4 x 4p, resistance ceiling 2.5 x 4p, proportional cap: yes, enemy damage scaled: no (5+ players use the 4p value), enemy caps scaled: yes. Arrays: `EnemyCountModifier`, `EnemyDamageResistance`, `SmallEnemyDamageResistance`, `ExtraLargeEnemyDamageResistance`, `ExtraLargeEnemyDamageResistanceB`, `ExtraLargeEnemyDamageResistanceC`, `ExtraLargeEnemyDamageResistanceD`, `EnemyDamageModifier`.
 

@@ -263,33 +263,37 @@ def test_split_name():
 
 
 # --- 3. regression: the shipped build is unchanged --------------------------------------------------
-def build_pak(tree, players):
-    r = subprocess.run([sys.executable, '-I', 'build.py', str(players)], cwd=os.path.join(tree, 'MorePlayers8', '_src'),
+MOD_DIR, PAK_NAME = '250PlayerLobbies', '250PlayerLobbies_P.pak'
+OLD_MOD_DIR, OLD_PAK_NAME = 'MorePlayers8', 'MorePlayers8_P.pak'   # layout at BASE_REV, before the rename
+
+
+def build_pak(tree, players, mod_dir=MOD_DIR, pak_name=PAK_NAME):
+    r = subprocess.run([sys.executable, '-I', 'build.py', str(players)], cwd=os.path.join(tree, mod_dir, '_src'),
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
-    return open(os.path.join(tree, 'MorePlayers8', 'MorePlayers8_P.pak'), 'rb').read()
+    return open(os.path.join(tree, mod_dir, pak_name), 'rb').read()
 
 
 def copy_tree(dst):
     root = os.path.normpath(os.path.join(SRC, '..', '..'))
-    for d in ('MorePlayers8/_src', '_tools'):
+    for d in (MOD_DIR + '/_src', '_tools'):
         for f in os.listdir(os.path.join(root, d)):
             if f.endswith('.py'):
                 os.makedirs(os.path.join(dst, d), exist_ok=True)
                 shutil.copy(os.path.join(root, d, f), os.path.join(dst, d, f))
-    shutil.copy(os.path.join(root, 'MorePlayers8', 'VALUES.md'), os.path.join(dst, 'MorePlayers8', 'VALUES.md'))
+    shutil.copy(os.path.join(root, MOD_DIR, 'VALUES.md'), os.path.join(dst, MOD_DIR, 'VALUES.md'))
 
 
 def test_regression(tmp):
     root = os.path.normpath(os.path.join(SRC, '..', '..'))
     base, cur = os.path.join(tmp, 'base'), os.path.join(tmp, 'cur')
     os.makedirs(base)
-    arc = subprocess.run(['git', 'archive', BASE_REV, 'MorePlayers8', '_tools'], cwd=root, capture_output=True, check=True).stdout
+    arc = subprocess.run(['git', 'archive', BASE_REV, OLD_MOD_DIR, '_tools'], cwd=root, capture_output=True, check=True).stdout
     import io, tarfile
     tarfile.open(fileobj=io.BytesIO(arc)).extractall(base, filter='data')
     copy_tree(cur)
     for n in (8, 250):
-        a, b = build_pak(base, n), build_pak(cur, n)
+        a, b = build_pak(base, n, OLD_MOD_DIR, OLD_PAK_NAME), build_pak(cur, n)
         ha, hb = hashlib.sha256(a).hexdigest(), hashlib.sha256(b).hexdigest()
         print('  %3d players: base %s  this tree %s  %s' % (n, ha[:16], hb[:16], 'IDENTICAL' if a == b else 'DIFFERENT'))
         assert a == b, 'build at %d players changed' % n

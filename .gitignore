@@ -5,3 +5,4 @@ extract/
 __pycache__/
 *.pyc
 _backup/
+dist/

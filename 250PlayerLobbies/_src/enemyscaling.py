@@ -1,4 +1,4 @@
-"""Enemy scaling for 5..P players (formerly the standalone EnemyScaling8 mod), bundled into MorePlayers8.
+"""Enemy scaling for 5..P players (formerly the standalone EnemyScaling8 mod), bundled into 250PlayerLobbies.
 
 build.py calls stage(); this module writes nothing outside the staging dir except VALUES.md.
 
@@ -568,7 +568,7 @@ def write_values(tables, o, path):
     cols = [c for c in REPORT_COLUMNS if c <= P] + ([P] if P not in REPORT_COLUMNS else [])
     curve_txt = {'sqrt': 'value at the knee x sqrt(N / knee)', 'log': 'value at the knee x (1 + ln(N / knee) / 2)',
                  'linear': 'the 5-8 player formula continued'}[o['curve']]
-    lines = ['# MorePlayers8 enemy-scaling values', '',
+    lines = ['# 250PlayerLobbies enemy-scaling values', '',
              'Build options: %d players, mode `%s`, step scale `%g`, curve `%s`, knee %d, count ceiling %g x 4p, '
              'resistance ceiling %g x 4p, proportional cap: %s, enemy damage scaled: %s, enemy caps scaled: %s. '
              'Arrays: %s.' %

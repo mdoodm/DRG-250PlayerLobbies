@@ -1,4 +1,4 @@
-"""Build MorePlayers8_P.pak from the user's own Deep Rock Galactic install.
+"""Build 250PlayerLobbies_P.pak from the user's own Deep Rock Galactic install.
 
 Steps:
   1. extract the two original assets from FSD-WindowsNoEditor.pak into _src/extract
@@ -41,7 +41,7 @@ from pkgwriter import Writer
 MAX_PLAYERS = 250    # set from the command line in main()
 EXTRACT = os.path.join(HERE, 'extract')
 STAGING = os.path.join(HERE, 'staging')
-OUT_PAK = os.path.join(os.path.dirname(HERE), 'MorePlayers8_P.pak')
+OUT_PAK = os.path.join(os.path.dirname(HERE), '250PlayerLobbies_P.pak')
 
 GAMEMODE = 'FSD/Content/Game/SpaceRig/BP_SpaceRig_GamemOde'
 TABLIST = 'FSD/Content/UI/Menu_Tab/HUD_TabPlayerList_InteractableV2'
@@ -50,7 +50,7 @@ TABLIST = 'FSD/Content/UI/Menu_Tab/HUD_TabPlayerList_InteractableV2'
 MIN_PLAYERS, MAX_SANE_PLAYERS, DEFAULT_PLAYERS = 5, 250, 250
 
 GAME_UPDATED = ('The game files no longer look the way this build expects. Deep Rock Galactic has '
-                'probably been updated and changed this asset. Remove MorePlayers8_P.pak from your '
+                'probably been updated and changed this asset. Remove 250PlayerLobbies_P.pak from your '
                 'Mods folder until the build is updated for the new game version.')
 
 
@@ -172,7 +172,7 @@ def verify_asset(path):
 
 
 def parse_args(argv):
-    ap = argparse.ArgumentParser(description='Build MorePlayers8_P.pak (lobby cap + enemy scaling).')
+    ap = argparse.ArgumentParser(description='Build 250PlayerLobbies_P.pak (lobby cap + enemy scaling).')
     ap.add_argument('players', nargs='?', type=int, default=DEFAULT_PLAYERS,
                     help='lobby size, %d-%d (default %d; 250 is the Steam lobby limit)'
                          % (MIN_PLAYERS, MAX_SANE_PLAYERS, DEFAULT_PLAYERS))
@@ -305,7 +305,7 @@ def main(argv=None):
     global MAX_PLAYERS
     a = parse_args(sys.argv[1:] if argv is None else argv)
     MAX_PLAYERS = a.players
-    print('lobby size: %d players (output file name stays %s)' % (MAX_PLAYERS, os.path.basename(OUT_PAK)))
+    print('lobby size: %d players (output file %s)' % (MAX_PLAYERS, os.path.basename(OUT_PAK)))
     try:
         stage_all(a)
     except (LayoutChanged, AssertionError, KeyError, IndexError) as e:
