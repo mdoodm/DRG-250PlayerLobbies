@@ -1,4 +1,4 @@
-# MorePlayers8: bigger lobbies for Deep Rock Galactic
+# DRG-250PlayerLobbies: bigger lobbies for Deep Rock Galactic
 
 Raises the lobby cap from 4 to up to 250 players (250 by default; the name dates from the 8-player version). It also continues the per-player enemy scaling up to 8 players, so a full lobby doesn't play like a 4-player game.
 Built for DRG 1.40.158958 (UE 4.27, `FSD-WindowsNoEditor.pak` dated 2026-10-29).
