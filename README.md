@@ -2,7 +2,7 @@
 
 Raises the lobby cap from 4 to up to 250 players (250 by default, the Steam lobby limit) and continues the enemy scaling past 4 players. Only the host needs it.
 
-**Status (alpha):** The 8-slot lobby is confirmed in game. Lobbies above 8 are untested; above 16 they rely on lifting the engine's own 16-player cap (`net.MaxPlayersOverride`), and each client costs the host about 25 KB/s of upload (about 50 Mbit/s at 250). Nobody has tested it yet with 5 or more players actually joining. The enemy scaling for 5–8 players is also untested in game.
+**Status (alpha):** The 8-slot lobby is confirmed in game. Lobbies above 8 are untested; above 16 they rely on lifting the engine's own 16-player cap (`net.MaxPlayersOverride`), and each client costs the host about 25 KB/s of upload (about 50 Mbit/s at 250).
 
 Full details, install steps and how it works: [MorePlayers8/README.md](MorePlayers8/README.md).
 The per-difficulty values are in [MorePlayers8/VALUES.md](MorePlayers8/VALUES.md).
