@@ -1,4 +1,4 @@
-# DRG-MorePlayers
+# DRG-250PlayerLobbies
 
 Raises the lobby cap from 4 to up to 250 players (250 by default, the Steam lobby limit) and continues the enemy scaling past 4 players. Only the host needs it.
 
