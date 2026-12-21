@@ -1,4 +1,4 @@
-<h1 align="center">DRG: 250 Player Lobbies</h1>
+<h1 align="center"><img src="docs/images/banner.png" alt="DRG: 250 Player Lobbies" width="100%"></h1>
 
 <p align="center">
   <strong>Bring the whole crew. Rock and Stone, times sixty-two.</strong><br>
@@ -228,6 +228,9 @@ _tools/                    shared stdlib-only pak and asset tools
    ├─ pkgwriter.py, ustruct.py  header rebuild (names, imports, export sizes, preload deps)
    ├─ tests/               offline regression tests
    └─ research/            exe and asset analysis used to find the caps (not needed to build)
+tools/
+├─ package.py              builds the release files into dist/
+└─ make_banner.py          draws docs/images/banner.png (Pillow)
 ```
 
 </details>
