@@ -6,14 +6,19 @@
 </p>
 
 <p align="center">
+  <a href="../../releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/mdoodm/DRG-250PlayerLobbies?include_prereleases&label=release&color=e8a23a"></a>
+  <a href="../../releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/mdoodm/DRG-250PlayerLobbies/total?color=d9677a"></a>
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-e8a23a">
   <img alt="DRG build CL-172636" src="https://img.shields.io/badge/DRG-CL--172636-d9677a">
   <img alt="Unreal Engine 4.27" src="https://img.shields.io/badge/engine-UE%204.27-5b7fa8">
   <img alt="Python 3, standard library only" src="https://img.shields.io/badge/build-Python%203%20%C2%B7%20stdlib%20only-6a5acd">
   <img alt="Host only" src="https://img.shields.io/badge/needs%20it-host%20only-3a9d7a">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-3a9d7a"></a>
 </p>
 
 <p align="center">
+  <a href="../../releases"><strong>⬇ Download</strong></a>
+  &nbsp;·&nbsp;
   <a href="#quick-start"><strong>⛏ Quick start</strong></a>
   &nbsp;·&nbsp;
   <a href="#features">Features</a>
@@ -60,15 +65,15 @@ Every feature after the lobby cap can be switched off or tuned at [build time](#
 
 ## Quick start
 
-**You need:** *Deep Rock Galactic* on Steam (built against build CL-172636, game files dated 2026-12-18) and **Python 3**. No extra packages.
+**You need:** *Deep Rock Galactic* on Steam (built against build CL-172636, game files dated 2026-12-18). To build the pak yourself you also need **Python 3**, with no extra packages.
 
-1. **Build the pak** from your own game files:
+1. **Get the pak.** Download `250PlayerLobbies_8players_P.pak` (8 players, recommended for testing) or `250PlayerLobbies_P.pak` (250) from the [releases](../../releases), and skip to step 2. Or **build it** from your own game files, which also works after a game update:
    ```
    cd 250PlayerLobbies/_src
    py -I build.py          # 250-player lobby (the default) + enemy scaling
    py -I build.py 8        # 8-player lobby + enemy scaling
    ```
-   The output is `250PlayerLobbies/250PlayerLobbies_P.pak`. If the game isn't in the default Steam library, set `DRG_GAME_DIR` to the game folder. On Linux, use `python3` instead of `py`.
+   The output is `250PlayerLobbies/250PlayerLobbies_P.pak`. The build finds the game in any Steam library on Windows or Linux (native or Flatpak Steam); if it doesn't, set `DRG_GAME_DIR` to the game folder. On Linux, use `python3` instead of `py`.
 2. **Install it.** Copy the pak to
    ```
    ...\steamapps\common\Deep Rock Galactic\FSD\Mods\250PlayerLobbies\250PlayerLobbies_P.pak
@@ -159,7 +164,7 @@ py -I build.py --max-active-cap 120,180                 # MaxActiveEnemies,MaxAc
 - With 5+ players the concurrent-enemy caps are computed from the vanilla base (60), replacing anything else that changed them during the mission.
 - Another mod, or the console, setting `net.MaxPlayersOverride` lower brings the 16-player cap back.
 - Movie mode (a dev feature) caps the lobby at 5 in native code. Normal play is unaffected.
-- **Game updates:** if Ghost Ship changes an edited asset, remove the pak and rebuild. If the build no longer recognises an asset it stops with a message saying so.
+- **Game updates:** run `py -I tools/check_update.py` after a DRG patch. It says in under a second whether any asset the mod replaces has changed. If so, remove the pak and rebuild. If the build no longer recognises an asset it stops with a message saying so.
 
 <details>
 <summary><strong>Mod conflicts</strong></summary>
@@ -204,7 +209,7 @@ The build needs only Python 3 and your own DRG install. `build.py`:
 
 ### Release files
 
-`py -I tools/package.py` builds the 8-player and 250-player paks into `dist/`, with `SHA256SUMS.txt` and `RELEASE_NOTES.md` (taken from the top section of the [changelog](CHANGELOG.md)).
+`py -I tools/package.py` builds the 8-player and 250-player paks into `dist/`, with `SHA256SUMS.txt` and `RELEASE_NOTES.md` (taken from the top section of the [changelog](CHANGELOG.md)). After a release build, `py -I tools/check_update.py --record` saves the game fingerprint. The mod.io listing text is in [docs/modio/LISTING.md](docs/modio/LISTING.md).
 
 <details>
 <summary><strong>Repository layout</strong></summary>
@@ -214,7 +219,7 @@ _tools/                    shared stdlib-only pak and asset tools
 ├─ upak.py                 pak read/write
 ├─ pakcheck.py             pak index/hash validation
 ├─ uasset.py               package parser
-└─ gamepaths.py            finds the game (override with DRG_GAME_DIR)
+└─ gamepaths.py            finds the game in any Steam library (override with DRG_GAME_DIR)
 250PlayerLobbies/
 ├─ VALUES.md               generated difficulty tables
 └─ _src/
@@ -230,7 +235,9 @@ _tools/                    shared stdlib-only pak and asset tools
    └─ research/            exe and asset analysis used to find the caps (not needed to build)
 tools/
 ├─ package.py              builds the release files into dist/
-└─ make_banner.py          draws docs/images/banner.png (Pillow)
+├─ check_update.py         tells you whether a game update changed anything the mod replaces
+├─ game_build.json         fingerprint of the game build the mod was last built against
+└─ make_banner.py          draws the banner, social preview and mod.io logo (Pillow)
 ```
 
 </details>
@@ -307,6 +314,10 @@ Every build verifies that:
 
 - **Deep Rock Galactic** by [Ghost Ship Games](https://www.ghostship.dk/). Rock and Stone. If you enjoy the game, please support the developers.
 - Assisted with AI tools.
+
+## License
+
+The mod's source code is released under the [MIT License](LICENSE). This covers **only** the original code in this repository.
 
 ## Legal
 

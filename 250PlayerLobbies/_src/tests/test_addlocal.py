@@ -13,7 +13,7 @@ SRC = os.path.dirname(HERE)
 TOOLS = os.path.join(SRC, '..', '..', '_tools')
 sys.path[:0] = [SRC, TOOLS]
 import upak, pakcheck
-from gamepaths import GAME_PAK
+from gamepaths import GAME, GAME_PAK
 import asm as A
 import kismet
 import scriptpatch as sp
@@ -38,7 +38,7 @@ NAMED = [
 ]
 N_RANDOM = 40          # plus this many Blueprint assets picked with a fixed seed
 SUBJECT = 'FSD/Content/Character/CharacterSelection/CharacterSelectionSwitcher'
-BASE_REV = 'c714118'   # last commit before ustruct.py; the regression build compares against it
+BASE_REV = 'v0.1.1-alpha'   # last release; the regression build compares against it (tags survive history rewrites)
 
 
 def extract(pak, paths, out):
@@ -264,14 +264,15 @@ def test_split_name():
 
 # --- 3. regression: the shipped build is unchanged --------------------------------------------------
 MOD_DIR, PAK_NAME = '250PlayerLobbies', '250PlayerLobbies_P.pak'
-OLD_MOD_DIR, OLD_PAK_NAME = 'MorePlayers8', 'MorePlayers8_P.pak'   # layout at BASE_REV, before the rename
 
 
-def build_pak(tree, players, mod_dir=MOD_DIR, pak_name=PAK_NAME):
-    r = subprocess.run([sys.executable, '-I', 'build.py', str(players)], cwd=os.path.join(tree, mod_dir, '_src'),
-                       capture_output=True, text=True)
+def build_pak(tree, players):
+    # pass the game folder on: an older tree's gamepaths.py may not find it by itself
+    env = dict(os.environ, DRG_GAME_DIR=GAME)
+    r = subprocess.run([sys.executable, '-I', 'build.py', str(players)], cwd=os.path.join(tree, MOD_DIR, '_src'),
+                       capture_output=True, text=True, env=env)
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
-    return open(os.path.join(tree, mod_dir, pak_name), 'rb').read()
+    return open(os.path.join(tree, MOD_DIR, PAK_NAME), 'rb').read()
 
 
 def copy_tree(dst):
@@ -288,12 +289,12 @@ def test_regression(tmp):
     root = os.path.normpath(os.path.join(SRC, '..', '..'))
     base, cur = os.path.join(tmp, 'base'), os.path.join(tmp, 'cur')
     os.makedirs(base)
-    arc = subprocess.run(['git', 'archive', BASE_REV, OLD_MOD_DIR, '_tools'], cwd=root, capture_output=True, check=True).stdout
+    arc = subprocess.run(['git', 'archive', BASE_REV, MOD_DIR, '_tools'], cwd=root, capture_output=True, check=True).stdout
     import io, tarfile
     tarfile.open(fileobj=io.BytesIO(arc)).extractall(base, filter='data')
     copy_tree(cur)
     for n in (8, 250):
-        a, b = build_pak(base, n, OLD_MOD_DIR, OLD_PAK_NAME), build_pak(cur, n)
+        a, b = build_pak(base, n), build_pak(cur, n)
         ha, hb = hashlib.sha256(a).hexdigest(), hashlib.sha256(b).hexdigest()
         print('  %3d players: base %s  this tree %s  %s' % (n, ha[:16], hb[:16], 'IDENTICAL' if a == b else 'DIFFERENT'))
         assert a == b, 'build at %d players changed' % n

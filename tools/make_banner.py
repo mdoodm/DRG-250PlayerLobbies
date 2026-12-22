@@ -1,4 +1,4 @@
-"""Generate docs/images/banner.png: an original banner (no game art).
+"""Generate docs/images/banner.png (plus social-preview.png and modio-logo.png): original art, no game assets.
 
 A giant "250" filled with exactly 250 headlamps, "PLAYER LOBBIES" beside it, a 4 -> 250 lobby-cap
 readout, on rough rock with a hazard-stripe band.
@@ -17,6 +17,8 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'docs', 'images', 'banner.png')
+VARIANTS = [('social-preview.png', (1280, 640)),   # GitHub: Settings -> Social preview
+            ('modio-logo.png', (1280, 720))]        # mod.io logo (16:9)
 W, H = 1600, 500          # final size
 S = 2                     # supersampling factor
 LAMPS = 250               # one per possible player
@@ -229,6 +231,36 @@ def main():
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     img.convert('RGB').resize((W, H), Image.LANCZOS).save(OUT, optimize=True)
     print('wrote', OUT, '(%d lamps, gap %.1f px)' % (len(lamps), gap / S))
+    banner = Image.open(OUT).convert('RGB')
+    for name, size in VARIANTS:
+        path = os.path.join(os.path.dirname(OUT), name)
+        variant(banner, size).save(path, optimize=True)
+        print('wrote', path)
+
+
+def variant(banner, size):
+    """Re-frame the banner for another aspect ratio: banner art in the middle, the rock extended
+    above and below with a soft fade, and the hazard band moved to the bottom edge."""
+    vw, vh = size
+    band_src = 24                                     # hazard band + its dark rule, at banner scale
+    art = banner.crop((0, 10, W, H - band_src))       # drop the banner's thin top rule
+    art = art.resize((vw, round(art.height * vw / W)), Image.LANCZOS)
+    band = banner.crop((0, H - band_src, W, H)).resize((vw, round(band_src * vw / W)), Image.LANCZOS)
+
+    # background: the banner's own rock, blurred and stretched, darkened toward the edges
+    bg = banner.resize((vw, vh), Image.BICUBIC).filter(ImageFilter.GaussianBlur(40))
+    bg = Image.blend(bg, Image.new('RGB', (vw, vh), (8, 8, 10)), 0.55)
+    top = (vh - band.height - art.height) // 2
+    fade = 36
+    mask = Image.new('L', art.size, 255)
+    md = ImageDraw.Draw(mask)
+    for i in range(fade):
+        v = int(255 * i / fade)
+        md.line((0, i, art.width, i), fill=v)
+        md.line((0, art.height - 1 - i, art.width, art.height - 1 - i), fill=v)
+    bg.paste(art, (0, top), mask)
+    bg.paste(band, (0, vh - band.height))
+    return bg
 
 
 if __name__ == '__main__':
